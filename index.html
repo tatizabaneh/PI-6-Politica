@@ -11,6 +11,7 @@
     color-scheme: light;
     --surface-0: #f4f3ef;
     --surface-1: #ffffff;
+    --surface-2: #f0efea;
     --line: #dcdad3;
     --text-primary: #191919;
     --text-secondary: #666666;
@@ -20,12 +21,14 @@
     --outros:   #9a9a9a;
     --sem-dado: #e7e5df;
     --borda-geo: #ffffff;
+    --ok: #0a7d1f; --erro: #b3261e; --meio: #8a6100;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
       --surface-0: #111111;
       --surface-1: #191919;
+      --surface-2: #222222;
       --line: #333333;
       --text-primary: #efefef;
       --text-secondary: #9c9c9c;
@@ -35,6 +38,7 @@
       --outros:   #6b6b6b;
       --sem-dado: #2a2a2a;
       --borda-geo: #191919;
+      --ok: #4cc865; --erro: #f08a84; --meio: #e3b546;
     }
   }
   * { box-sizing: border-box; }
@@ -42,28 +46,37 @@
   body {
     font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     background: var(--surface-0); color: var(--text-primary);
-    display: grid; grid-template-rows: auto auto 1fr;
+    display: flex; flex-direction: column;
   }
   header {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px;
-    padding: 12px 18px; background: var(--surface-1); border-bottom: 1px solid var(--line);
+    display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 18px;
+    padding: 10px 18px; background: var(--surface-1); border-bottom: 1px solid var(--line);
   }
-  header h1 { font-size: 17px; margin: 0 12px 0 0; letter-spacing: -.01em; }
+  header h1 { font-size: 17px; margin: 0 6px 6px 0; letter-spacing: -.01em; }
+  .abas { display: flex; gap: 4px; margin-bottom: 2px; }
+  .abas button {
+    font: inherit; font-weight: 600; border: 1px solid var(--line); background: var(--surface-1);
+    color: var(--text-secondary); padding: 6px 12px; border-radius: 99px; cursor: pointer;
+  }
+  .abas button[aria-selected="true"] { background: var(--text-primary); color: var(--surface-1); border-color: var(--text-primary); }
+  .controles { display: flex; flex-wrap: wrap; gap: 10px 14px; }
   label.ctl { display: flex; flex-direction: column; font-size: 11px; color: var(--text-secondary); gap: 2px; }
-  select {
+  select, input[type=search] {
     font: inherit; font-size: 14px; padding: 5px 8px; border-radius: 6px;
     border: 1px solid var(--line); background: var(--surface-1); color: var(--text-primary);
   }
   #aviso { display: none; padding: 8px 18px; font-size: 13px; background: #fff4d6; color: #5c4400; border-bottom: 1px solid #f0d890; }
   @media (prefers-color-scheme: dark) { #aviso { background: #3a3014; color: #f3dc9a; border-color: #5a4a1c; } }
-  main { display: grid; grid-template-columns: 1fr 380px; min-height: 0; }
+  .tela { flex: 1; min-height: 0; display: none; }
+  .tela.ativa { display: grid; }
+  #tela-mapa { grid-template-columns: 1fr 400px; }
   #mapa-wrap { position: relative; min-height: 0; }
   #mapa { position: absolute; inset: 0; background: var(--surface-0); }
   #trilha {
-    position: absolute; top: 12px; left: 12px; z-index: 500; display: flex; gap: 6px; align-items: center;
+    position: absolute; top: 12px; left: 56px; z-index: 500; display: flex; gap: 6px; align-items: center;
     background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-weight: 600;
   }
-  #trilha button { font: inherit; font-weight: 500; border: 0; background: none; color: var(--series-1); cursor: pointer; padding: 0; }
+  #trilha button, .link { font: inherit; font-weight: 500; border: 0; background: none; color: var(--series-1); cursor: pointer; padding: 0; }
   #legenda {
     position: absolute; bottom: 14px; left: 12px; z-index: 500; max-width: 340px;
     background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12.5px;
@@ -76,43 +89,84 @@
     background: var(--surface-1); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 12.5px;
   }
   aside { overflow-y: auto; background: var(--surface-1); border-left: 1px solid var(--line); padding: 16px 18px 40px; }
-  aside h2 { font-size: 20px; margin: 0 0 2px; }
-  aside .sub { color: var(--text-secondary); font-size: 12.5px; margin-bottom: 14px; }
-  .cartao { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; margin-bottom: 12px; }
-  .cartao h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+  h2 { font-size: 20px; margin: 0 0 2px; }
+  .sub { color: var(--text-secondary); font-size: 12.5px; margin-bottom: 14px; }
+  .secao-titulo { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin: 22px 0 8px; font-weight: 600; }
+  .cartao { border: 1px solid var(--line); border-radius: 10px; padding: 11px 12px; margin-bottom: 12px; background: var(--surface-1); }
+  .cartao h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-secondary); margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .comp { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .comp .rot { font-size: 11px; color: var(--text-secondary); margin-bottom: 3px; }
+  .rot { font-size: 11px; color: var(--text-secondary); margin-bottom: 3px; }
   .nome { font-weight: 600; }
-  .nome small { font-weight: 400; color: var(--text-secondary); }
-  .badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; text-transform: none; letter-spacing: 0; border: 1px solid currentColor; }
-  .badge.sim { color: #0a7d1f; } .badge.nao { color: #b3261e; } .badge.parcial { color: #8a6100; } .badge.ind { color: var(--text-secondary); }
-  @media (prefers-color-scheme: dark) { .badge.sim { color: #4cc865; } .badge.nao { color: #f08a84; } .badge.parcial { color: #e3b546; } }
-  .barras .linha { display: grid; grid-template-columns: 1fr 52px; gap: 2px 8px; margin: 7px 0; font-size: 13px; }
-  .barras .trilho { grid-column: 1 / -1; height: 6px; background: var(--sem-dado); border-radius: 4px; overflow: hidden; }
+  .nome small, .fraco { font-weight: 400; color: var(--text-secondary); }
+  .badge { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px; text-transform: none; letter-spacing: 0; border: 1px solid currentColor; white-space: nowrap; }
+  .badge.sim { color: var(--ok); } .badge.nao { color: var(--erro); } .badge.parcial { color: var(--meio); } .badge.ind { color: var(--text-secondary); }
+  .eleito { color: var(--ok); font-weight: 600; font-size: 11px; }
+  .barras .linha { display: grid; grid-template-columns: auto 1fr 52px; gap: 2px 8px; margin: 8px 0; font-size: 13px; align-items: center; }
+  .barras .trilho { grid-column: 2 / -1; height: 6px; background: var(--sem-dado); border-radius: 4px; overflow: hidden; }
   .barras .fill { height: 100%; border-radius: 4px; }
   .barras .pct { text-align: right; font-variant-numeric: tabular-nums; }
   .meta { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 10px 0 2px; font-size: 12px; color: var(--text-secondary); }
   .meta b { display: block; font-size: 14px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
   .vazio { color: var(--text-secondary); font-size: 13px; }
+  .nota { color: var(--text-secondary); font-size: 12px; margin-top: 8px; }
   .leaflet-tooltip { font: 12.5px/1.4 system-ui, sans-serif; }
-  @media (max-width: 860px) { main { grid-template-columns: 1fr; grid-template-rows: 55vh auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
+
+  /* pessoas (fotos) */
+  .av { width: 34px; height: 42px; border-radius: 6px; object-fit: cover; background: var(--surface-2); flex: none;
+        display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--text-secondary); }
+  .av.g { width: 52px; height: 64px; font-size: 16px; }
+  .pessoa { display: flex; gap: 9px; align-items: center; min-width: 0; }
+  .pessoa .txt { min-width: 0; }
+  .pessoa .txt div { overflow: hidden; text-overflow: ellipsis; }
+  .grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px 14px; margin-top: 8px; }
+  details summary { cursor: pointer; color: var(--series-1); font-size: 13px; margin-top: 8px; }
+  .partidos .linha { display: grid; grid-template-columns: 110px 1fr 34px; gap: 8px; align-items: center; font-size: 12.5px; margin: 4px 0; }
+  .partidos .trilho { height: 8px; background: var(--sem-dado); border-radius: 4px; overflow: hidden; }
+  .partidos .fill { height: 100%; background: var(--series-1); border-radius: 4px; }
+  .partidos .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+  /* eleitor padrão */
+  .frase { font-size: 17px; font-weight: 650; margin: 4px 0 2px; }
+  .perfil-dim { margin-top: 10px; }
+  .perfil-dim .tit { font-size: 11.5px; color: var(--text-secondary); margin-bottom: 3px; }
+  .pbar { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; font-size: 12px; margin: 2px 0; }
+  .pbar .trilho { position: relative; height: 8px; background: var(--sem-dado); border-radius: 4px; }
+  .pbar .fill { height: 100%; background: var(--series-1); border-radius: 4px; }
+  .pbar .ref { position: absolute; top: -3px; width: 2px; height: 14px; background: var(--text-primary); border-radius: 1px; }
+  .pbar .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .destaque { margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: var(--surface-2); font-size: 13px; }
+
+  /* aba quem me representa */
+  #tela-rep { overflow-y: auto; }
+  .rep-wrap { max-width: 980px; margin: 0 auto; padding: 22px 18px 60px; width: 100%; }
+  .busca { display: flex; gap: 8px; margin: 10px 0 6px; }
+  .busca input { flex: 1; font-size: 16px; padding: 9px 12px; }
+  .rep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+  @media (max-width: 900px) { #tela-mapa { grid-template-columns: 1fr; grid-template-rows: 55vh auto; } aside { border-left: 0; border-top: 1px solid var(--line); } }
 </style>
 </head>
 <body>
 <header>
   <h1>Mapa das Eleições</h1>
-  <label class="ctl">Ano <select id="sel-ano"></select></label>
-  <label class="ctl">Turno <select id="sel-turno"></select></label>
-  <label class="ctl">Cargo <select id="sel-cargo"></select></label>
-  <label class="ctl">Colorir por
-    <select id="sel-modo">
-      <option value="vencedor">Mais votado no lugar</option>
-      <option value="acerto">Coincide com quem ganhou?</option>
-    </select>
-  </label>
+  <div class="abas" role="tablist">
+    <button role="tab" aria-selected="true" data-tela="tela-mapa">Mapa da eleição</button>
+    <button role="tab" aria-selected="false" data-tela="tela-rep">Quem me representa</button>
+  </div>
+  <div class="controles" id="controles-mapa">
+    <label class="ctl">Ano <select id="sel-ano"></select></label>
+    <label class="ctl">Turno <select id="sel-turno"></select></label>
+    <label class="ctl">Cargo <select id="sel-cargo"></select></label>
+    <label class="ctl">Colorir por
+      <select id="sel-modo">
+        <option value="vencedor">Mais votado no lugar</option>
+        <option value="acerto">Coincide com quem ganhou?</option>
+      </select>
+    </label>
+  </div>
 </header>
 <div id="aviso"></div>
-<main>
+
+<section id="tela-mapa" class="tela ativa">
   <div id="mapa-wrap">
     <div id="mapa" role="img" aria-label="Mapa do Brasil colorido pelo resultado da eleição"></div>
     <div id="trilha"></div>
@@ -120,31 +174,47 @@
     <div id="carregando">Carregando…</div>
   </div>
   <aside id="painel"></aside>
-</main>
+</section>
+
+<section id="tela-rep" class="tela">
+  <div class="rep-wrap">
+    <h2>Quem representa a sua cidade</h2>
+    <div class="sub">Digite o nome da cidade para ver presidente, governador, prefeito, senadores, deputados e vereadores.</div>
+    <div class="busca">
+      <input type="search" id="busca-cidade" list="lista-cidades" placeholder="Ex.: Goiânia — GO" autocomplete="off">
+      <datalist id="lista-cidades"></datalist>
+    </div>
+    <div id="rep-resultado"></div>
+  </div>
+</section>
 
 <script>
 /* =========================================================================
    CONFIGURAÇÃO
    DATA_BASE é de onde os JSONs são lidos.
    - Publicado no GitHub Pages do mesmo repositório:   "./data"
-   - Lendo direto do repositório (funciona de qualquer lugar):
-       "https://raw.githubusercontent.com/SEU_USUARIO/SEU_REPO/main/data"
-     ou pela CDN jsDelivr (mais rápida, cache de ~12h):
-       "https://cdn.jsdelivr.net/gh/SEU_USUARIO/SEU_REPO@main/data"
+   - Direto do repositório: "https://raw.githubusercontent.com/SEU_USUARIO/SEU_REPO/main/data"
+   - Pela CDN jsDelivr:     "https://cdn.jsdelivr.net/gh/SEU_USUARIO/SEU_REPO@main/data"
    Também dá para trocar sem editar: index.html?dados=https://...
    ========================================================================= */
 const CONFIG = {
   DATA_BASE: new URLSearchParams(location.search).get("dados") || "./data",
   CARGOS_NO_MAPA: ["1", "3", "5"],   // presidente, governador, senador
+  ANO_ATUAIS: 2022,                  // eleição geral que elegeu quem está no cargo hoje
+  ANO_MUNICIPAL: 2024,               // eleição que elegeu prefeitos e vereadores atuais
 };
 
 const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const fmt = n => (n ?? 0).toLocaleString("pt-BR");
-const pct = x => (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+const pct = (x, casas = 1) => (x * 100).toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas }) + "%";
 const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const semAcento = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+const titulo = s => String(s ?? "").toLowerCase().replace(/(^|[\s\-'(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase())
+  .replace(/\b(De|Da|Do|Das|Dos|E)\b/g, w => w.toLowerCase());
 
-const estado = { ano: null, turno: null, cargo: "1", modo: "vencedor", uf: null, lugar: null };
+const estado = { ano: null, turno: null, cargo: "1", modo: "vencedor", uf: null, lugar: null, perfilSel: "" };
 let resumo = null;
 const cache = new Map();
 
@@ -158,39 +228,44 @@ async function getJSON(caminho) {
   }
   return cache.get(url);
 }
+const talvez = caminho => getJSON(caminho).catch(() => null);   // arquivo opcional
 async function comCarregando(p) {
   $("carregando").style.display = "block";
   try { return await p; } finally { $("carregando").style.display = "none"; }
 }
 
 /* ---------------------------- regras de voto ---------------------------- */
-const validos = votos => Object.entries(votos || {}).filter(([k]) => k !== "B" && k !== "N");
-function ranking(votos) {
+// B = branco, N = nulo, L<nº> = voto de legenda (deputados): nenhum deles é candidato
+const ehCandidato = k => /^\d/.test(k);
+const validos = votos => Object.entries(votos || {}).filter(([k]) => ehCandidato(k));
+// totalValidos: para deputados vem do arquivo (inclui legenda e os candidatos fora do top 10)
+function ranking(votos, totalValidos) {
   const v = validos(votos).sort((a, b) => b[1] - a[1]);
-  const tot = v.reduce((s, [, n]) => s + n, 0) || 1;
+  const tot = totalValidos || v.reduce((s, [, n]) => s + n, 0) || 1;
   return v.map(([nr, n]) => ({ nr, n, p: n / tot }));
 }
 const escopoReal = (cargo, uf) => (resumo.escopo[cargo] === "BR" ? "BR" : uf);
 const vagas = cargo => resumo.vagas[cargo] || 1;
 
+let cands = {};   // candidatos/<ano>.json  (nome de urna, partido, situação, foto)
 function cand(cargo, escopo, nr, dadosUF) {
+  const of = cands?.[cargo]?.[escopo]?.[nr];
   const fonte = resumo.candidatos?.[cargo]?.[escopo] || dadosUF?.candidatos?.[cargo] || {};
-  const [nome, partido] = fonte[nr] || [`Nº ${nr}`, ""];
-  return { nome, partido };
+  const [nome, partido] = fonte[nr] || (of ? [of.n, of.p] : [`Nº ${nr}`, ""]);
+  return { nome, partido, f: of?.f, sit: of?.sit, eleito: /^eleito/i.test(of?.sit || "") };
 }
 
 /** Votos de um lugar. lugar = {tipo:"BR"} | {tipo:"UF", uf} | {tipo:"MUN", uf, cd} */
 function votosDe(lugar, cargo, turno, dadosUF) {
   if (lugar.tipo === "BR") return resumo.brasil?.[turno]?.[cargo];
-  if (lugar.tipo === "UF") return resumo.ufs?.[lugar.uf]?.[turno]?.[cargo];
+  if (lugar.tipo === "UF") return resumo.ufs?.[lugar.uf]?.[turno]?.[cargo] || dadosUF?.total?.[cargo];
   return dadosUF?.municipios?.[lugar.cd]?.c?.[cargo];
 }
 
 /** Compara os mais votados do lugar com quem foi eleito no escopo real. */
 function comparar(lugar, cargo, turno, dadosUF) {
-  const uf = lugar.uf;
-  const esc = escopoReal(cargo, uf);
-  const res = resumo.resultado?.[cargo]?.[esc];
+  const e = escopoReal(cargo, lugar.uf);
+  const res = resumo.resultado?.[cargo]?.[e];
   const local = ranking(votosDe(lugar, cargo, turno, dadosUF)?.votos).slice(0, vagas(cargo));
   if (!res || !res.eleitos?.length) return { local, res, status: "ind" };
   const acertos = local.filter(c => res.eleitos.includes(c.nr)).length;
@@ -198,12 +273,38 @@ function comparar(lugar, cargo, turno, dadosUF) {
   return { local, res, status, acertos };
 }
 
+/* ------------------------------ pessoas/fotos ----------------------------- */
+const iniciais = n => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]).join("").toUpperCase();
+function foto(f, nome, grande = false) {
+  const cls = "av" + (grande ? " g" : "");
+  if (!f) return `<span class="${cls}" aria-hidden="true">${esc(iniciais(nome))}</span>`;
+  const src = /^https?:/.test(f) ? f : `${CONFIG.DATA_BASE}/${f}`;
+  return `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"
+    onerror="this.outerHTML='<span class=&quot;${cls}&quot;>${esc(iniciais(nome))}</span>'">`;
+}
+function pessoa(p, extra = "", grande = false) {
+  return `<div class="pessoa">${foto(p.f, p.n, grande)}<div class="txt">
+    <div class="nome">${esc(titulo(p.n))} <small>${esc(p.p || "")}</small></div>
+    ${extra ? `<div class="fraco" style="font-size:12px">${extra}</div>` : ""}</div></div>`;
+}
+/** Lista de pessoas -> barras por partido + lista com fotos (recolhível) */
+function bancada(membros, { aberto = false, rotulo = "Ver nomes", vazio = "Sem dados." } = {}) {
+  if (!membros?.length) return `<div class="vazio">${vazio}</div>`;
+  const cont = {};
+  for (const m of membros) cont[m.p || "—"] = (cont[m.p || "—"] || 0) + 1;
+  const lista = Object.entries(cont).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const max = lista[0][1];
+  const ordenados = [...membros].sort((a, b) => (a.p || "").localeCompare(b.p || "") || a.n.localeCompare(b.n));
+  return `<div class="partidos">${lista.map(([p, n]) => `<div class="linha"><span>${esc(p)}</span>
+      <div class="trilho"><div class="fill" style="width:${(100 * n / max).toFixed(1)}%"></div></div><span class="n">${n}</span></div>`).join("")}</div>
+    <details ${aberto ? "open" : ""}><summary>${rotulo} (${membros.length})</summary>
+      <div class="grade">${ordenados.map(m => pessoa(m, m.extra || "")).join("")}</div></details>`;
+}
+
 /* --------------------------------- cores -------------------------------- */
 // Mapa (coroplético) = no máximo 3 cores de categoria + "Outros", para
-// continuar legível para daltônicos. A cor segue a ENTIDADE (candidato ou
-// partido), definida pela ordem no escopo — não muda ao clicar.
+// continuar legível para daltônicos. A cor segue a ENTIDADE (candidato ou partido).
 function chaveCor(cargo) {
-  // Na visão Brasil de governador/senador cada estado tem candidatos diferentes -> agrupa por partido
   return (estado.uf === null && resumo.escopo[cargo] !== "BR") ? "partido" : "candidato";
 }
 function ordemDoTurno(tipo, cargo, turno, dadosUF) {
@@ -217,56 +318,51 @@ function ordemDoTurno(tipo, cargo, turno, dadosUF) {
     }
     return Object.entries(cont).sort((a, b) => b[1] - a[1]).map(([p]) => p);
   }
-  const esc = resumo.escopo[cargo] === "BR" ? { tipo: "BR" } : { tipo: "UF", uf: estado.uf };
-  return ranking(votosDe(esc, cargo, turno, dadosUF)?.votos).map(c => c.nr);
+  const lugar = resumo.escopo[cargo] === "BR" ? { tipo: "BR" } : { tipo: "UF", uf: estado.uf };
+  return ranking(votosDe(lugar, cargo, turno, dadosUF)?.votos).map(c => c.nr);
 }
 function paleta(cargo, turno, dadosUF) {
   const tipo = chaveCor(cargo);
-  // A ordem das cores vem do 1º turno, para o mesmo candidato manter a cor no 2º turno.
-  // (Na visão de estado, os dados do 1º turno já estão no resumo; os do turno atual vêm de dadosUF.)
+  // a ordem das cores vem do 1º turno, para o mesmo candidato manter a cor no 2º turno
   const base = ordemDoTurno(tipo, cargo, "1", turno === "1" ? dadosUF : null);
   const atual = turno === "1" ? [] : ordemDoTurno(tipo, cargo, turno, dadosUF);
   const todos = [...new Set([...base, ...atual])];
-  // no 2º turno só aparecem os que disputam esse turno
   const ordem = atual.length ? todos.filter(k => atual.includes(k)) : todos;
   const cores = [css("--series-1"), css("--series-2"), css("--series-3")];
-  const mapa = new Map(), livres = [0, 1, 2];
-  for (const k of ordem.slice(0, 3)) {           // mantém o slot do 1º turno quando possível
+  const mapaCor = new Map(), livres = [0, 1, 2];
+  for (const k of ordem.slice(0, 3)) {
     const i = todos.indexOf(k);
-    if (i < 3 && livres.includes(i)) { mapa.set(k, cores[i]); livres.splice(livres.indexOf(i), 1); }
+    if (i < 3 && livres.includes(i)) { mapaCor.set(k, cores[i]); livres.splice(livres.indexOf(i), 1); }
   }
-  for (const k of ordem.slice(0, 3)) if (!mapa.has(k)) mapa.set(k, cores[livres.shift()]);
-  return { tipo, ordem, mapa, cor: k => mapa.get(k) || css("--outros") };
+  for (const k of ordem.slice(0, 3)) if (!mapaCor.has(k)) mapaCor.set(k, cores[livres.shift()]);
+  return { tipo, ordem, cor: k => mapaCor.get(k) || css("--outros") };
 }
 const CORES_ACERTO = () => ({ sim: css("--series-1"), parcial: css("--series-3"), nao: css("--series-2"), ind: css("--outros") });
 const ROTULO_ACERTO = { sim: "Sim — o mais votado aqui foi eleito", parcial: "Em parte (senado com 2 vagas)", nao: "Não — aqui venceu outro", ind: "Resultado final indefinido" };
 
 /* ---------------------------------- mapa --------------------------------- */
-const mapa = L.map("mapa", { zoomSnap: 0.25, attributionControl: true, minZoom: 3 })
-  .setView([-14.5, -52], 4);
-mapa.attributionControl.setPrefix(false).addAttribution("Votos: TSE (dados abertos) · Malhas: IBGE");
+const mapa = L.map("mapa", { zoomSnap: 0.25, attributionControl: true, minZoom: 3 }).setView([-14.5, -52], 4);
+mapa.attributionControl.setPrefix(false).addAttribution("Votos e perfil: TSE · Malhas: IBGE · Parlamentares: Câmara e Senado");
 let camada = null;
-
+// O Leaflet só mede o mapa quando é criado; isto o avisa sempre que o tamanho muda.
 new ResizeObserver(() => mapa.invalidateSize()).observe($("mapa"));
 
 function estilo(cor) {
   return { fillColor: cor, fillOpacity: 0.92, color: css("--borda-geo"), weight: estado.uf ? 0.4 : 1, opacity: 1 };
 }
 
+let dadosUFAtual = null;
 async function desenhar() {
   const { cargo, turno, modo, uf } = estado;
-  const dadosUF = uf ? await comCarregando(getJSON(`${estado.ano}/${turno}t/${uf}.json`).catch(() => null)) : null;
+  const dadosUF = uf ? await comCarregando(talvez(`${estado.ano}/${turno}t/${uf}.json`)) : null;
+  dadosUFAtual = dadosUF;
   const geo = await comCarregando(getJSON(uf ? `geo/municipios/${uf}.json` : "geo/estados.json"));
   const pal = paleta(cargo, turno, dadosUF);
   const ca = CORES_ACERTO();
 
-  // índice IBGE -> código TSE para casar mapa e votos
   const porIbge = {};
   if (dadosUF) for (const [cd, m] of Object.entries(dadosUF.municipios)) if (m.ibge) porIbge[m.ibge] = cd;
-
-  const lugarDe = f => uf
-    ? { tipo: "MUN", uf, cd: porIbge[f.properties.codarea] }
-    : { tipo: "UF", uf: f.properties.uf };
+  const lugarDe = f => uf ? { tipo: "MUN", uf, cd: porIbge[f.properties.codarea] } : { tipo: "UF", uf: f.properties.uf };
 
   function corDe(f) {
     const lugar = lugarDe(f);
@@ -287,8 +383,8 @@ async function desenhar() {
         mouseout: e => camada.resetStyle(e.target),
         click: () => {
           const lugar = lugarDe(f);
-          if (lugar.tipo === "UF") { irPara(lugar.uf); }
-          else { estado.lugar = lugar; painel(dadosUF); }
+          if (lugar.tipo === "UF") irPara(lugar.uf);
+          else if (lugar.cd) { estado.lugar = lugar; estado.perfilSel = ""; $("painel").scrollTop = 0; painel(dadosUF); }
         },
       });
     },
@@ -304,22 +400,21 @@ async function desenhar() {
 function nomeLugar(lugar, dadosUF) {
   if (lugar.tipo === "BR") return "Brasil";
   if (lugar.tipo === "UF") return resumo.nomesUF?.[lugar.uf] || lugar.uf;
-  return dadosUF?.municipios?.[lugar.cd]?.nome || "Município sem dados";
+  return titulo(dadosUF?.municipios?.[lugar.cd]?.nome || "Município sem dados");
 }
 
 function tooltip(lugar, dadosUF) {
   const { cargo, turno } = estado;
-  const nome = nomeLugar(lugar, dadosUF) + (lugar.tipo === "MUN" ? ` (${lugar.uf})` : "");
+  const nome = esc(nomeLugar(lugar, dadosUF)) + (lugar.tipo === "MUN" ? ` (${lugar.uf})` : "");
   const top = ranking(votosDe(lugar, cargo, turno, dadosUF)?.votos)[0];
   if (!top) return `<b>${nome}</b><br>sem votação para este cargo/turno`;
   const c = cand(cargo, escopoReal(cargo, lugar.uf), top.nr, dadosUF);
-  return `<b>${nome}</b><br>${resumo.cargos[cargo]}: ${c.nome} <span style="opacity:.7">${c.partido}</span> — ${pct(top.p)}`;
+  return `<b>${nome}</b><br>${esc(resumo.cargos[cargo])}: ${esc(titulo(c.nome))} <span style="opacity:.7">${esc(c.partido)}</span> — ${pct(top.p)}`;
 }
 
 function trilha() {
-  const t = $("trilha");
-  t.innerHTML = estado.uf
-    ? `<button id="voltar">← Brasil</button> <span>/ ${resumo.nomesUF[estado.uf]}</span>`
+  $("trilha").innerHTML = estado.uf
+    ? `<button id="voltar">← Brasil</button> <span>/ ${esc(resumo.nomesUF[estado.uf])}</span>`
     : `<span>Brasil</span> <span style="font-weight:400;color:var(--text-secondary)">· clique num estado</span>`;
   $("voltar")?.addEventListener("click", () => irPara(null));
 }
@@ -329,127 +424,304 @@ function legenda(pal, dadosUF) {
   const { cargo, modo } = estado;
   if (modo === "acerto") {
     const ca = CORES_ACERTO();
-    el.innerHTML = `<div class="titulo">${resumo.cargos[cargo]} — o mais votado aqui foi eleito?</div>` +
+    el.innerHTML = `<div class="titulo">${esc(resumo.cargos[cargo])} — o mais votado aqui foi eleito?</div>` +
       Object.entries(ROTULO_ACERTO).filter(([k]) => k !== "parcial" || vagas(cargo) > 1)
         .map(([k, r]) => `<div class="leg-item"><span class="sw" style="background:${ca[k]}"></span>${r}</div>`).join("");
     return;
   }
-  const esc = escopoReal(cargo, estado.uf);
+  const e = escopoReal(cargo, estado.uf);
   const itens = pal.ordem.slice(0, 3).map(k => {
-    const rot = pal.tipo === "partido" ? k : (() => { const c = cand(cargo, esc, k, dadosUF); return `${c.nome} <small style="color:var(--text-secondary)">${c.partido}</small>`; })();
+    const rot = pal.tipo === "partido" ? esc(k)
+      : (() => { const c = cand(cargo, e, k, dadosUF); return `${esc(titulo(c.nome))} <small style="color:var(--text-secondary)">${esc(c.partido)}</small>`; })();
     return `<div class="leg-item"><span class="sw" style="background:${pal.cor(k)}"></span>${rot}</div>`;
   });
   if (pal.ordem.length > 3) itens.push(`<div class="leg-item"><span class="sw" style="background:${css("--outros")}"></span>Outros</div>`);
-  el.innerHTML = `<div class="titulo">${resumo.cargos[cargo]} · mais votado ${pal.tipo === "partido" ? "(partido do 1º colocado em cada estado)" : "no lugar"}</div>` +
+  el.innerHTML = `<div class="titulo">${esc(resumo.cargos[cargo])} · mais votado ${pal.tipo === "partido" ? "(partido do 1º colocado em cada estado)" : "no lugar"}</div>` +
     (itens.join("") || '<span class="vazio">sem dados</span>');
 }
 
 /* --------------------------------- painel -------------------------------- */
-function listaNomes(nrs, cargo, esc, dadosUF, rank) {
+function listaNomes(nrs, cargo, e, dadosUF, rank) {
   return nrs.map(nr => {
-    const c = cand(cargo, esc, nr, dadosUF);
+    const c = cand(cargo, e, nr, dadosUF);
     const r = rank?.find(x => x.nr === nr);
-    return `<div class="nome">${c.nome} <small>${c.partido}${r ? " · " + pct(r.p) : ""}</small></div>`;
+    return `<div class="pessoa" style="margin:3px 0">${foto(c.f, c.nome)}<div class="txt"><div class="nome">${esc(titulo(c.nome))}</div>
+      <div class="fraco" style="font-size:12px">${esc(c.partido)}${r ? " · " + pct(r.p) : ""}</div></div></div>`;
   }).join("");
 }
 
-function painel(dadosUF) {
+let geracaoPainel = 0;
+async function painel(dadosUF) {
+  const minha = ++geracaoPainel;
   const { cargo, turno } = estado;
   const lugar = estado.lugar || (estado.uf ? { tipo: "UF", uf: estado.uf } : { tipo: "BR" });
   const nome = nomeLugar(lugar, dadosUF);
-  const p = $("painel");
-  let h = `<h2>${nome}</h2><div class="sub">${estado.ano} · ${turno}º turno` +
-          (lugar.tipo === "MUN" ? ` · ${resumo.nomesUF[lugar.uf]}` : "") + `</div>`;
+  let h = `<h2>${esc(nome)}</h2><div class="sub">${estado.ano} · ${turno}º turno` +
+          (lugar.tipo === "MUN" ? ` · ${esc(resumo.nomesUF[lugar.uf])}` : "") + `</div>`;
 
-  // Cartões: o que o lugar escolheu × quem realmente ganhou (todos os cargos)
+  // 1. o que o lugar escolheu × quem ganhou (todos os cargos majoritários)
   for (const cg of CONFIG.CARGOS_NO_MAPA.filter(c => resumo.cargos[c])) {
     if (lugar.tipo === "BR" && resumo.escopo[cg] !== "BR") continue;
-    const esc = escopoReal(cg, lugar.uf);
+    const e = escopoReal(cg, lugar.uf);
     const cmp = comparar(lugar, cg, turno, dadosUF);
     const rankLocal = ranking(votosDe(lugar, cg, turno, dadosUF)?.votos);
-    const escNome = esc === "BR" ? "Brasil" : resumo.nomesUF[esc];
-    const mesmoEscopo = (lugar.tipo === "BR") || (lugar.tipo === "UF" && esc !== "BR");
+    const escNome = e === "BR" ? "Brasil" : resumo.nomesUF[e];
+    const mesmoEscopo = (lugar.tipo === "BR") || (lugar.tipo === "UF" && e !== "BR");
     const badge = cmp.status === "ind" ? `<span class="badge ind">indefinido</span>`
       : cmp.status === "sim" ? `<span class="badge sim">✓ coincide</span>`
       : cmp.status === "parcial" ? `<span class="badge parcial">≈ ${cmp.acertos} de ${cmp.res.eleitos.length}</span>`
       : `<span class="badge nao">✗ diferente</span>`;
+    let real;
+    if (cmp.res?.eleitos?.length) real = listaNomes(cmp.res.eleitos, cg, e, dadosUF) + `<div class="rot" style="margin-top:3px">${esc(cmp.res.situacao)}</div>`;
+    else if (cmp.res?.finalistas) real = listaNomes(cmp.res.finalistas, cg, e, dadosUF) + `<div class="rot" style="margin-top:3px">${esc(cmp.res.situacao)}</div>`;
+    else real = `<span class="vazio">sem resultado</span>`;
 
-    let real = "";
-    if (cmp.res?.eleitos?.length) {
-      real = listaNomes(cmp.res.eleitos, cg, esc, dadosUF) + `<div class="rot" style="margin-top:3px">${cmp.res.situacao}</div>`;
-    } else if (cmp.res?.finalistas) {
-      real = listaNomes(cmp.res.finalistas, cg, esc, dadosUF) + `<div class="rot" style="margin-top:3px">${cmp.res.situacao}</div>`;
-    } else real = `<span class="vazio">sem resultado</span>`;
-
-    h += `<div class="cartao"><h3>${resumo.cargos[cg]} ${mesmoEscopo ? "" : badge}</h3>`;
+    h += `<div class="cartao"><h3>${esc(resumo.cargos[cg])} ${mesmoEscopo ? "" : badge}</h3>`;
     if (!rankLocal.length) h += `<div class="vazio">Sem votação para este cargo no ${turno}º turno.</div>`;
-    else if (mesmoEscopo) {
-      h += `<div class="rot" style="font-size:11px;color:var(--text-secondary)">Resultado real (${escNome})</div>${real}`;
-    } else {
-      h += `<div class="comp">
-        <div><div class="rot">Mais votado${vagas(cg) > 1 ? "s" : ""} aqui</div>${listaNomes(cmp.local.map(c => c.nr), cg, esc, dadosUF, rankLocal)}</div>
-        <div><div class="rot">Quem ganhou (${escNome})</div>${real}</div></div>`;
-    }
+    else if (mesmoEscopo) h += `<div class="rot">Resultado real (${esc(escNome)})</div>${real}`;
+    else h += `<div class="comp">
+        <div><div class="rot">Mais votado${vagas(cg) > 1 ? "s" : ""} aqui</div>${listaNomes(cmp.local.map(c => c.nr), cg, e, dadosUF, rankLocal)}</div>
+        <div><div class="rot">Quem ganhou (${esc(escNome)})</div>${real}</div></div>`;
     h += `</div>`;
   }
 
-  // Votação detalhada do cargo selecionado
+  // 2. votação detalhada do cargo selecionado
   const bloco = votosDe(lugar, cargo, turno, dadosUF);
   if (bloco) {
-    const esc = escopoReal(cargo, lugar.uf);
+    const e = escopoReal(cargo, lugar.uf);
     const pal = paleta(cargo, turno, dadosUF);
     const rank = ranking(bloco.votos);
     const totalVal = rank.reduce((s, c) => s + c.n, 0);
-    h += `<div class="cartao"><h3>${resumo.cargos[cargo]} — votação detalhada</h3><div class="barras">` +
+    h += `<div class="cartao"><h3>${esc(resumo.cargos[cargo])} — votação detalhada</h3><div class="barras">` +
       rank.slice(0, 10).map(c => {
-        const k = pal.tipo === "partido" ? cand(cargo, esc, c.nr, dadosUF).partido : c.nr;
-        const info = cand(cargo, esc, c.nr, dadosUF);
-        return `<div class="linha"><div><span class="nome">${info.nome}</span> <small style="color:var(--text-secondary)">${info.partido} · ${fmt(c.n)}</small></div>
+        const info = cand(cargo, e, c.nr, dadosUF);
+        const k = pal.tipo === "partido" ? info.partido : c.nr;
+        return `<div class="linha">${foto(info.f, info.nome)}<div><span class="nome">${esc(titulo(info.nome))}</span>
+          <small class="fraco">${esc(info.partido)} · ${fmt(c.n)}</small></div>
           <div class="pct">${pct(c.p)}</div><div class="trilho"><div class="fill" style="width:${(c.p * 100).toFixed(2)}%;background:${pal.cor(k)}"></div></div></div>`;
       }).join("") +
       (rank.length > 10 ? `<div class="vazio">+ ${rank.length - 10} candidatos</div>` : "") +
       `</div><div class="meta">
-        <div>Válidos<b>${fmt(totalVal)}</b></div>
-        <div>Brancos<b>${fmt(bloco.votos.B)}</b></div>
-        <div>Nulos<b>${fmt(bloco.votos.N)}</b></div>
-        <div>Aptos<b>${fmt(bloco.aptos)}</b></div>
-        <div>Compareceram<b>${fmt(bloco.comp)}</b></div>
-        <div>Abstenção<b>${bloco.aptos ? pct(1 - bloco.comp / bloco.aptos) : "–"}</b></div>
-      </div>` +
-      (vagas(cargo) > 1 ? `<div class="vazio" style="margin-top:6px">Cada eleitor votou em ${vagas(cargo)} candidatos — percentuais sobre o total de votos válidos dados.</div>` : "") +
+        <div>Válidos<b>${fmt(totalVal)}</b></div><div>Brancos<b>${fmt(bloco.votos.B)}</b></div><div>Nulos<b>${fmt(bloco.votos.N)}</b></div>
+        <div>Aptos<b>${fmt(bloco.aptos)}</b></div><div>Compareceram<b>${fmt(bloco.comp)}</b></div>
+        <div>Abstenção<b>${bloco.aptos ? pct(1 - bloco.comp / bloco.aptos) : "–"}</b></div></div>` +
+      (vagas(cargo) > 1 ? `<div class="nota">Cada eleitor votou em ${vagas(cargo)} candidatos — percentuais sobre o total de votos válidos dados.</div>` : "") +
       `</div>`;
   }
-  if (lugar.tipo === "MUN") h += `<button id="ver-uf" style="font:inherit;border:1px solid var(--line);background:none;color:var(--series-1);border-radius:6px;padding:6px 10px;cursor:pointer">Ver total de ${resumo.nomesUF[lugar.uf]}</button>`;
-  p.innerHTML = h;
-  $("ver-uf")?.addEventListener("click", () => { estado.lugar = null; painel(dadosUF); });
+  h += `<div id="slot-perfil"></div><div id="slot-deputados"></div><div id="slot-bancadas"></div>`;
+  if (lugar.tipo === "MUN") h += `<button class="link" id="ver-uf" style="margin-top:6px">← Ver total de ${esc(resumo.nomesUF[lugar.uf])}</button>`;
+  $("painel").innerHTML = h;
+  $("ver-uf")?.addEventListener("click", () => { estado.lugar = null; estado.perfilSel = ""; painel(dadosUF); });
+
+  // partes que dependem de arquivos extras (carregam depois, sem travar o mapa)
+  const [perfilHtml, depHtml, bancHtml] = await Promise.all([
+    cartaoPerfil(lugar, dadosUF), cartaoDeputados(lugar, dadosUF), cartaoBancadas(lugar)]);
+  if (minha !== geracaoPainel) return;   // usuário já clicou em outro lugar
+  $("slot-perfil").innerHTML = perfilHtml;
+  $("slot-deputados").innerHTML = depHtml;
+  $("slot-bancadas").innerHTML = bancHtml;
+  $("sel-perfil")?.addEventListener("change", e => { estado.perfilSel = e.target.value; painel(dadosUF); });
+}
+
+/* ------------------------------ eleitor padrão ---------------------------- */
+const FAIXAS = [[16, 24, "16 a 24 anos"], [25, 34, "25 a 34 anos"], [35, 44, "35 a 44 anos"], [45, 59, "45 a 59 anos"], [60, 999, "60 anos ou mais"]];
+
+/** Converte o vetor de contagens em proporções por dimensão (ignorando "não informado"). */
+function analisar(arr, dims) {
+  const out = {};
+  for (const d of dims) {
+    const fatia = arr.slice(d.ini, d.fim);
+    const cats = d.cats.map((c, i) => ({ c, n: fatia[i] || 0, i })).filter(x => !d.ni.includes(x.i));
+    const tot = cats.reduce((s, x) => s + x.n, 0);
+    const totComNI = fatia.reduce((s, x) => s + (x || 0), 0);
+    let lista = cats.map(x => ({ c: x.c, p: tot ? x.n / tot : 0 }));
+    const r = { nome: d.nome, informado: totComNI ? tot / totComNI : 0 };
+    if (d.id === "idade" && d.idades) {
+      let soma = 0, peso = 0;
+      const faixas = FAIXAS.map(f => ({ c: f[2], p: 0 }));
+      cats.forEach(x => {
+        const idade = d.idades[x.i];
+        if (idade == null) return;
+        soma += idade * x.n; peso += x.n;
+        const j = FAIXAS.findIndex(f => idade >= f[0] && idade <= f[1]);
+        if (j >= 0) faixas[j].p += x.n;
+      });
+      faixas.forEach(f => f.p = peso ? f.p / peso : 0);
+      r.media = peso ? soma / peso : null;
+      lista = faixas;
+    }
+    r.lista = lista;
+    r.moda = [...lista].sort((a, b) => b.p - a.p)[0];
+    out[d.id] = r;
+  }
+  return out;
+}
+function frase(a) {
+  const g = a.genero?.moda?.c || "";
+  const homem = /^masc/i.test(g), mulher = /^fem/i.test(g);
+  const partes = [homem ? "Homem" : mulher ? "Mulher" : g];
+  if (a.raca?.moda && a.raca.informado > 0.05) {
+    let r = a.raca.moda.c.toLowerCase();
+    if (homem) r = r.replace(/a$/, "o").replace(/indígeno$/, "indígena");
+    partes[0] += " " + r;
+  }
+  if (a.idade?.media) partes.push(`de ~${Math.round(a.idade.media)} anos`);
+  if (a.escolaridade?.moda) partes.push(a.escolaridade.moda.c.toLowerCase());
+  return partes.filter(Boolean).join(", ");
+}
+
+async function cartaoPerfil(lugar, dadosUF) {
+  const { cargo, turno, ano } = estado;
+  const arq = lugar.tipo === "BR" ? "BR" : lugar.uf;
+  const p = await talvez(`${ano}/${turno}t/perfil/${arq}.json`);
+  if (!p) return `<div class="cartao"><h3>Eleitor padrão</h3><div class="vazio">Perfil do eleitorado ainda não processado para ${esc(arq)}.</div></div>`;
+  const base = lugar.tipo === "MUN" ? p.municipios?.[lugar.cd] : p.uf;
+  if (!base?.lugar?.length) return "";
+  const opcoes = Object.keys(base.c?.[cargo] || {});
+  const votos = votosDe(lugar, cargo, turno, dadosUF)?.votos || {};
+  opcoes.sort((a, b) => (votos[b] || 0) - (votos[a] || 0));
+  opcoes.splice(8);   // os 8 mais votados bastam
+  const sel = opcoes.includes(estado.perfilSel) ? estado.perfilSel : "";
+  const e = escopoReal(cargo, lugar.uf);
+  const ref = analisar(base.lugar, p.dims);
+  const alvo = sel ? analisar(base.c[cargo][sel], p.dims) : ref;
+  const csel = sel ? cand(cargo, e, sel, dadosUF) : null;
+
+  let h = `<div class="cartao"><h3>Eleitor padrão
+      <select id="sel-perfil" style="font-size:12.5px;max-width:190px;text-transform:none;letter-spacing:0">
+        <option value="">Todos que votaram aqui</option>
+        ${opcoes.map(nr => { const c = cand(cargo, e, nr, dadosUF); return `<option value="${esc(nr)}" ${nr === sel ? "selected" : ""}>${esc(resumo.cargos[cargo])}: ${esc(titulo(c.nome))}</option>`; }).join("")}
+      </select></h3>`;
+  h += `<div class="pessoa">${csel ? foto(csel.f, csel.nome, true) : ""}<div>
+      <div class="rot">${sel ? `Eleitor típico de ${esc(titulo(csel.nome))} (estimado)` : `Eleitor típico de quem votou em ${esc(nomeLugar(lugar, dadosUF))}`}</div>
+      <div class="frase">${esc(frase(alvo))}</div></div></div>`;
+
+  if (sel) {   // o que mais diferencia o eleitorado do candidato da média do lugar
+    let melhor = null;
+    for (const [id, r] of Object.entries(alvo)) {
+      if (id === "estado_civil") continue;
+      r.lista.forEach((x, i) => {
+        const d = x.p - (ref[id]?.lista[i]?.p || 0);
+        if (x.p >= 0.05 && (!melhor || d > melhor.d)) melhor = { d, c: x.c, dim: r.nome };
+      });
+    }
+    h += melhor && melhor.d >= 0.005
+      ? `<div class="destaque">O que mais o diferencia: proporcionalmente mais eleitores em <b>${esc(melhor.c.toLowerCase())}</b>
+         (${esc(melhor.dim.toLowerCase())}), <b>+${(melhor.d * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} p.p.</b> que a média de quem votou aqui.</div>`
+      : `<div class="destaque">Perfil praticamente igual ao de quem votou aqui.</div>`;
+  }
+  for (const id of ["genero", "idade", "escolaridade", "raca"]) {
+    const r = alvo[id];
+    if (!r) continue;
+    const extra = id === "idade" && r.media ? ` · média ≈ ${Math.round(r.media)} anos`
+      : id === "raca" ? ` · informada por ${pct(r.informado, 0)} do eleitorado` : "";
+    h += `<div class="perfil-dim"><div class="tit">${esc(r.nome)}${extra}</div>` +
+      r.lista.filter(x => x.p >= 0.005 || ref[id].lista.find(y => y.c === x.c)?.p >= 0.005).map((x, i) => {
+        const rp = ref[id].lista.find(y => y.c === x.c)?.p || 0;
+        return `<div class="pbar"><span>${esc(x.c)}</span><div class="trilho"><div class="fill" style="width:${(x.p * 100).toFixed(1)}%"></div>
+          ${sel ? `<div class="ref" style="left:calc(${(rp * 100).toFixed(1)}% - 1px)" title="Todos que votaram aqui: ${pct(rp)}"></div>` : ""}</div>
+          <span class="v">${pct(x.p, 0)}</span></div>`;
+      }).join("") + `</div>`;
+  }
+  h += `<div class="nota">${sel ? "Barra = eleitores do candidato (estimativa) · traço = todos que votaram aqui. " : ""}
+    O voto é secreto: o perfil por candidato é <b>estimado</b> cruzando o perfil do eleitorado de cada seção
+    com os votos que o candidato teve nela. Mostra tendências, não pessoas.</div></div>`;
+  return h;
+}
+
+/* ------------------------------- deputados -------------------------------- */
+async function cartaoDeputados(lugar, dadosUF) {
+  if (lugar.tipo === "BR" || !dadosUF) return "";
+  const uf = lugar.uf;
+  const cargosDep = ["6", uf === "DF" ? "8" : "7"].filter(c => dadosUF.total?.[c]);
+  if (!cargosDep.length) return "";
+  let h = `<div class="secao-titulo">Deputados — ${estado.ano}</div>`;
+  for (const cg of cargosDep) {
+    const bloco = votosDe(lugar, cg, "1", dadosUF) || (lugar.tipo === "UF" ? dadosUF.total[cg] : null);
+    const rank = ranking(bloco?.votos, bloco?.validos).slice(0, 5);
+    const eleitos = Object.entries(cands?.[cg]?.[uf] || {}).filter(([, c]) => /^eleito/i.test(c.sit || ""))
+      .map(([nr, c]) => ({ ...c, extra: `nº ${nr}` }));
+    h += `<div class="cartao"><h3>${esc(resumo.cargos[cg] || dadosUF.cargos[cg])}</h3>
+      <div class="rot">Mais votados ${lugar.tipo === "MUN" ? "nesta cidade" : "no estado"}</div>
+      ${rank.map(c => {
+        const info = cand(cg, uf, c.nr, dadosUF);
+        return `<div class="pessoa" style="margin:5px 0">${foto(info.f, info.nome)}<div class="txt">
+          <div class="nome">${esc(titulo(info.nome))} <small>${esc(info.partido)}</small> ${info.eleito ? '<span class="eleito">✓ eleito</span>' : ""}</div>
+          <div class="fraco" style="font-size:12px">${fmt(c.n)} votos · ${pct(c.p)}</div></div></div>`;
+      }).join("") || '<div class="vazio">Sem votos.</div>'}
+      <div class="rot" style="margin-top:12px">Bancada eleita em ${estado.ano} (${esc(resumo.nomesUF[uf])})</div>
+      ${bancada(eleitos, { vazio: "Lista de eleitos ainda não carregada (rode o passo de candidatos)." })}
+    </div>`;
+  }
+  return h;
+}
+
+/* ----------------------- bancadas em exercício (hoje) --------------------- */
+async function cartaoBancadas(lugar) {
+  const [camara, senado, atuais] = await Promise.all([
+    talvez("representantes/camara.json"), talvez("representantes/senado.json"), talvez(`candidatos/${CONFIG.ANO_ATUAIS}.json`)]);
+  let h = `<div class="secao-titulo">Representação em exercício hoje</div>`;
+  const dep = m => ({ ...m, extra: m.uf });
+  if (lugar.tipo === "BR") {
+    h += `<div class="cartao"><h3>Câmara dos Deputados</h3>${bancada(camara?.membros?.map(dep), { vazio: "Dados da Câmara não carregados." })}</div>`;
+    h += `<div class="cartao"><h3>Senado Federal</h3>${bancada(senado?.membros?.map(dep), { vazio: "Dados do Senado não carregados." })}</div>`;
+  } else if (lugar.tipo === "UF") {
+    const uf = lugar.uf;
+    const sen = (senado?.membros || []).filter(m => m.uf === uf);
+    h += `<div class="cartao"><h3>Senadores (${esc(uf)})</h3>${sen.length ? `<div class="grade">${sen.map(m => pessoa(m)).join("")}</div>` : '<div class="vazio">Sem dados.</div>'}</div>`;
+    h += `<div class="cartao"><h3>Deputados federais (${esc(uf)})</h3>${bancada((camara?.membros || []).filter(m => m.uf === uf))}</div>`;
+    const cgEst = uf === "DF" ? "8" : "7";
+    const est = Object.values(atuais?.[cgEst]?.[uf] || {});
+    h += `<div class="cartao"><h3>${uf === "DF" ? "Câmara Legislativa" : "Assembleia Legislativa"}</h3>
+      ${bancada(est, { vazio: "Eleitos de " + CONFIG.ANO_ATUAIS + " ainda não carregados." })}
+      <div class="nota">Eleitos em ${CONFIG.ANO_ATUAIS}, pelo partido da eleição (trocas de partido e suplentes não aparecem).</div></div>`;
+  } else {
+    h += await cartaoMunicipal(lugar.uf, lugar.cd);
+  }
+  if (camara?.atualizado) h += `<div class="nota">Câmara e Senado: APIs oficiais, atualizado em ${esc(camara.atualizado.split("-").reverse().join("/"))}.</div>`;
+  return h;
+}
+
+async function cartaoMunicipal(uf, cd) {
+  if (uf === "DF") return `<div class="cartao"><h3>Câmara Municipal</h3><div class="vazio">O Distrito Federal não tem prefeito nem vereadores: o governador e a Câmara Legislativa (deputados distritais) cumprem esses papéis.</div></div>`;
+  const mun = (await talvez(`candidatos/${CONFIG.ANO_MUNICIPAL}/${uf}.json`))?.[String(Number(cd))];
+  if (!mun) return `<div class="cartao"><h3>Prefeitura e Câmara Municipal</h3><div class="vazio">Eleitos de ${CONFIG.ANO_MUNICIPAL} ainda não carregados.</div></div>`;
+  const pref = Object.values(mun["11"] || {});
+  const ver = Object.values(mun["13"] || {});
+  return `<div class="cartao"><h3>Prefeito(a)</h3>${pref.map(p => pessoa(p, `eleito(a) em ${CONFIG.ANO_MUNICIPAL}`, true)).join("") || '<div class="vazio">Sem dados.</div>'}</div>
+    <div class="cartao"><h3>Câmara Municipal — ${ver.length} vereadores</h3>${bancada(ver)}
+    <div class="nota">Eleitos em ${CONFIG.ANO_MUNICIPAL}, pelo partido da eleição.</div></div>`;
 }
 
 /* ------------------------------- navegação ------------------------------- */
-function irPara(uf) {
+function irPara(uf, lugar = null) {
+  $("painel").scrollTop = 0;
   estado.uf = uf;
-  estado.lugar = null;
-  desenhar().catch(erro);
+  estado.lugar = lugar;
+  estado.perfilSel = "";
+  return desenhar().catch(erro);
 }
 
 function aviso() {
-  const carregadas = UFS.filter(u => resumo.ufs?.[u]?.[estado.turno]);
   const el = $("aviso");
-  const faltaZZ = resumo.escopo["1"] === "BR" && !resumo.ufs?.ZZ;
+  if (!$("tela-mapa").classList.contains("ativa")) { el.style.display = "none"; return; }
+  const carregadas = UFS.filter(u => resumo.ufs?.[u]?.[estado.turno]);
+  const faltaZZ = !resumo.ufs?.ZZ;
   if (carregadas.length < UFS.length || faltaZZ) {
     el.style.display = "block";
     el.textContent = `Dados parciais neste turno: ${carregadas.length} de ${UFS.length} estados` +
-      (faltaZZ ? " (sem votos do exterior)" : "") +
-      ". O “resultado real” de presidente só vale com todos os estados carregados.";
+      (faltaZZ ? " (sem votos do exterior)" : "") + ". O “resultado real” de presidente só vale com todos os estados carregados.";
   } else el.style.display = "none";
 }
 
 async function carregarAno(ano) {
   estado.ano = ano;
-  resumo = await comCarregando(getJSON(`${ano}/resumo.json`));
+  [resumo, cands] = await comCarregando(Promise.all([getJSON(`${ano}/resumo.json`), talvez(`candidatos/${ano}.json`)]));
+  cands = cands || {};
   $("sel-turno").innerHTML = resumo.turnos.map(t => `<option value="${t}">${t}º turno</option>`).join("");
   estado.turno = String(resumo.turnos[0]);
   const cargos = CONFIG.CARGOS_NO_MAPA.filter(c => resumo.cargos[c]);
-  $("sel-cargo").innerHTML = cargos.map(c => `<option value="${c}">${resumo.cargos[c]}</option>`).join("");
+  $("sel-cargo").innerHTML = cargos.map(c => `<option value="${c}">${esc(resumo.cargos[c])}</option>`).join("");
   if (!cargos.includes(estado.cargo)) estado.cargo = cargos[0];
   $("sel-cargo").value = estado.cargo;
   aviso();
@@ -458,19 +730,110 @@ async function carregarAno(ano) {
 
 function erro(e) {
   console.error(e);
-  $("painel").innerHTML = `<h2>Não consegui carregar os dados</h2><p class="vazio">${e.message}</p>
+  $("painel").innerHTML = `<h2>Não consegui carregar os dados</h2><p class="vazio">${esc(e.message)}</p>
     <p class="vazio">Confira o <code>DATA_BASE</code> no começo do arquivo. Abrindo o HTML direto do disco
     (file://) o navegador bloqueia a leitura dos JSONs — use o GitHub Pages ou rode
     <code>python -m http.server</code> na pasta do projeto.</p>`;
 }
 
+/* --------------------------- aba: quem me representa --------------------------- */
+let municipios = [];
+async function prepararBusca() {
+  municipios = (await talvez("geo/municipios.json")) || [];
+  $("lista-cidades").innerHTML = municipios.map(m => `<option value="${esc(titulo(m[0]))} — ${m[1]}">`).join("");
+}
+function acharCidade(texto) {
+  const t = semAcento(texto.trim());
+  if (!t) return null;
+  const [nomeBusca, ufBusca] = t.split(/\s*[—–-]\s*(?=[a-z]{2}$)/);
+  const candidatas = municipios.filter(m => semAcento(m[0]) === nomeBusca && (!ufBusca || m[1].toLowerCase() === ufBusca));
+  return candidatas[0] || municipios.find(m => semAcento(m[0]).startsWith(nomeBusca)) || null;
+}
+
+async function mostrarRepresentantes(m) {
+  const [nome, uf, tse] = m;
+  const out = $("rep-resultado");
+  out.innerHTML = `<p class="vazio">Carregando…</p>`;
+  const ano = estado.ano;
+  const [atuais, munic, camara, senado, dadosUF] = await Promise.all([
+    talvez(`candidatos/${CONFIG.ANO_ATUAIS}.json`), talvez(`candidatos/${CONFIG.ANO_MUNICIPAL}/${uf}.json`),
+    talvez("representantes/camara.json"), talvez("representantes/senado.json"), talvez(`${ano}/1t/${uf}.json`)]);
+  const mun = munic?.[String(Number(tse))];
+  const um = (lista, extra) => lista?.length ? lista.map(p => pessoa(p, extra, true)).join("") : '<div class="vazio">Sem dados carregados.</div>';
+  const eleitosDe = (fonte, cargo, esc_) => Object.entries(fonte?.[cargo]?.[esc_] || {})
+    .filter(([, c]) => /^eleito/i.test(c.sit || "")).map(([nr, c]) => ({ ...c, nr }));
+  const cgEst = uf === "DF" ? "8" : "7";
+  const nomeEst = uf === "DF" ? "Deputados distritais" : "Deputados estaduais";
+
+  let h = `<h2 style="margin-top:18px">${esc(titulo(nome))} — ${esc(uf)}</h2>
+    <div class="sub">${esc(resumo?.nomesUF?.[uf] || uf)} · <button class="link" id="ver-no-mapa">ver como a cidade votou em ${ano} no mapa →</button></div>
+    <div class="secao-titulo">Em exercício hoje</div><div class="rep-grid">
+    <div class="cartao"><h3>Presidente</h3>${um(eleitosDe(atuais, "1", "BR"), `eleito em ${CONFIG.ANO_ATUAIS}`)}</div>
+    <div class="cartao"><h3>Governador${uf === "DF" ? " do DF" : ""}</h3>${um(eleitosDe(atuais, "3", uf), `eleito em ${CONFIG.ANO_ATUAIS}`)}</div>`;
+  if (uf === "DF") h += `<div class="cartao"><h3>Prefeito</h3><div class="vazio">O DF não tem prefeito nem vereadores.</div></div>`;
+  else h += `<div class="cartao"><h3>Prefeito(a)</h3>${um(Object.values(mun?.["11"] || {}), `eleito(a) em ${CONFIG.ANO_MUNICIPAL}`)}</div>`;
+  h += `</div><div class="cartao"><h3>Senadores (${esc(uf)})</h3><div class="grade">${(senado?.membros || []).filter(s => s.uf === uf).map(s => pessoa(s)).join("") || '<div class="vazio">Sem dados.</div>'}</div></div>
+    <div class="rep-grid">
+    <div class="cartao"><h3>Deputados federais (${esc(uf)})</h3>${bancada((camara?.membros || []).filter(d => d.uf === uf))}</div>
+    <div class="cartao"><h3>${nomeEst}</h3>${bancada(eleitosDe(atuais, cgEst, uf), { vazio: "Ainda não carregados." })}</div>
+    ${uf !== "DF" ? `<div class="cartao"><h3>Vereadores</h3>${bancada(Object.values(mun?.["13"] || {}), { vazio: "Ainda não carregados." })}</div>` : ""}
+    </div>
+    <div class="nota">Senadores e deputados federais: APIs da Câmara e do Senado (em exercício${camara?.atualizado ? ", atualizado em " + esc(camara.atualizado.split("-").reverse().join("/")) : ""}).
+    Presidente, governador e ${nomeEst.toLowerCase()}: eleitos em ${CONFIG.ANO_ATUAIS}; prefeito e vereadores: eleitos em ${CONFIG.ANO_MUNICIPAL}
+    (substituições e trocas de partido posteriores não aparecem).</div>`;
+
+  // eleitos na eleição do mapa (tomam posse no ano seguinte)
+  if (resumo) {
+    const res = cg => resumo.resultado?.[cg]?.[escopoReal(cg, uf)]?.eleitos || [];
+    const pessoasRes = cg => res(cg).map(nr => { const c = cand(cg, escopoReal(cg, uf), nr, dadosUF); return { n: c.nome, p: c.partido, f: c.f }; });
+    const votosAqui = cg => { const b = dadosUF?.municipios?.[String(Number(tse))]?.c?.[cg]; return ranking(b?.votos, b?.validos).slice(0, 5); };
+    const maisVotados = cg => {
+      const r = votosAqui(cg);
+      return r.length ? `<div class="rot" style="margin-top:10px">Mais votados nesta cidade</div>` + r.map(c => {
+        const i = cand(cg, uf, c.nr, dadosUF);
+        return `<div class="pessoa" style="margin:4px 0">${foto(i.f, i.nome)}<div class="txt"><div class="nome">${esc(titulo(i.nome))} <small>${esc(i.partido)}</small> ${i.eleito ? '<span class="eleito">✓ eleito</span>' : ""}</div>
+          <div class="fraco" style="font-size:12px">${fmt(c.n)} votos · ${pct(c.p)}</div></div></div>`;
+      }).join("") : "";
+    };
+    h += `<div class="secao-titulo">Eleitos em ${ano} (tomam posse em ${ano + 1})</div><div class="rep-grid">
+      <div class="cartao"><h3>Presidente</h3>${um(pessoasRes("1"))}</div>
+      <div class="cartao"><h3>Governador</h3>${um(pessoasRes("3"))}</div>
+      <div class="cartao"><h3>Senado (${vagas("5")} vaga${vagas("5") > 1 ? "s" : ""})</h3>${um(pessoasRes("5"))}</div></div>
+      <div class="rep-grid">
+      <div class="cartao"><h3>Deputados federais eleitos</h3>${bancada(eleitosDe(cands, "6", uf), { vazio: "Lista oficial de eleitos ainda não carregada." })}${maisVotados("6")}</div>
+      <div class="cartao"><h3>${nomeEst} eleitos</h3>${bancada(eleitosDe(cands, cgEst, uf), { vazio: "Lista oficial de eleitos ainda não carregada." })}${maisVotados(cgEst)}</div></div>`;
+  }
+  out.innerHTML = h;
+  $("ver-no-mapa")?.addEventListener("click", async () => {
+    trocarTela("tela-mapa");
+    await irPara(uf, { tipo: "MUN", uf, cd: String(Number(tse)) });
+  });
+}
+
+function trocarTela(id) {
+  document.querySelectorAll(".abas button").forEach(b => b.setAttribute("aria-selected", b.dataset.tela === id));
+  document.querySelectorAll(".tela").forEach(t => t.classList.toggle("ativa", t.id === id));
+  $("controles-mapa").style.visibility = id === "tela-mapa" ? "visible" : "hidden";
+  if (resumo) aviso();
+  if (id === "tela-mapa") setTimeout(() => mapa.invalidateSize(), 0);
+}
+document.querySelectorAll(".abas button").forEach(b => b.addEventListener("click", () => trocarTela(b.dataset.tela)));
+function buscar() {
+  const m = acharCidade($("busca-cidade").value);
+  if (m) mostrarRepresentantes(m).catch(e => { console.error(e); $("rep-resultado").innerHTML = `<p class="vazio">${esc(e.message)}</p>`; });
+  else if ($("busca-cidade").value.trim()) $("rep-resultado").innerHTML = `<p class="vazio">Cidade não encontrada.</p>`;
+}
+$("busca-cidade").addEventListener("change", buscar);
+$("busca-cidade").addEventListener("keydown", e => { if (e.key === "Enter") buscar(); });
+
 $("sel-ano").addEventListener("change", e => carregarAno(+e.target.value).catch(erro));
 $("sel-turno").addEventListener("change", e => { estado.turno = e.target.value; aviso(); desenhar().catch(erro); });
-$("sel-cargo").addEventListener("change", e => { estado.cargo = e.target.value; desenhar().catch(erro); });
+$("sel-cargo").addEventListener("change", e => { estado.cargo = e.target.value; estado.perfilSel = ""; desenhar().catch(erro); });
 $("sel-modo").addEventListener("change", e => { estado.modo = e.target.value; desenhar().catch(erro); });
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => desenhar().catch(erro));
 
 (async () => {
+  prepararBusca();
   try {
     const { anos } = await getJSON("indice.json");
     $("sel-ano").innerHTML = anos.map(a => `<option>${a}</option>`).join("");

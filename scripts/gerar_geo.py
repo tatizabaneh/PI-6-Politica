@@ -9,6 +9,7 @@ Gera:
     data/geo/estados.json            contorno dos 27 estados (propriedade codarea = código IBGE da UF)
     data/geo/municipios/<UF>.json    municípios de cada estado (codarea = código IBGE do município)
     data/geo/tse_ibge.json           {"97012": "5300108", ...}
+    data/geo/municipios.json         [["Brasília", "DF", "97012", "5300108"], ...]  (busca por cidade)
 
 Uso:
     python scripts/gerar_geo.py
@@ -42,6 +43,7 @@ def get(url: str) -> bytes:
 def arredondar(geo: dict, casas: int = 4) -> dict:
     """Corta casas decimais das coordenadas: ~11 m de precisão e arquivo bem menor."""
     def rec(c):
+        # algumas coordenadas vêm como número inteiro (ex.: -48), não só float
         return round(c, casas) if isinstance(c, (int, float)) else [rec(x) for x in c]
     for f in geo["features"]:
         f["geometry"]["coordinates"] = rec(f["geometry"]["coordinates"])
@@ -58,8 +60,14 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--saida", type=Path, default=Path("data/geo"))
     ap.add_argument("--qualidade", default="minima", choices=["minima", "intermediaria", "maxima"])
+    ap.add_argument("--so-indice", action="store_true", help="não baixa as malhas, só a tabela/índice de municípios")
     args = ap.parse_args()
+    if not args.so_indice:
+        malhas(args)
+    indice(args)
 
+
+def malhas(args):
     print("Estados...")
     br = json.loads(get(MALHA.format(caminho="paises/BR", q=args.qualidade, intra="UF")))
     ibge_uf = {str(v): k for k, v in UF_IBGE.items()}
@@ -72,10 +80,18 @@ def main():
         geo = json.loads(get(MALHA.format(caminho=f"estados/{cod}", q=args.qualidade, intra="municipio")))
         salvar(arredondar(geo), args.saida / "municipios" / f"{uf}.json")
 
-    print("Tabela TSE -> IBGE...")
-    linhas = csv.DictReader(io.StringIO(get(TSE_IBGE_CSV).decode("utf-8")))
+
+
+def indice(args):
+    print("Tabela TSE -> IBGE e índice de municípios (para a busca por cidade)...")
+    linhas = [r for r in csv.DictReader(io.StringIO(get(TSE_IBGE_CSV).decode("utf-8")))
+              if r.get("codigo_tse") and r.get("codigo_ibge")]
     mapa = {str(int(r["codigo_tse"])): r["codigo_ibge"] for r in linhas}
     salvar(mapa, args.saida / "tse_ibge.json")
+    # [nome, UF, código TSE, código IBGE]
+    lista = sorted(([r.get("nome_municipio") or r.get("nome"), r.get("uf"), str(int(r["codigo_tse"])),
+                     r["codigo_ibge"]] for r in linhas), key=lambda x: (x[0] or "", x[1] or ""))
+    salvar(lista, args.saida / "municipios.json")
 
 
 if __name__ == "__main__":

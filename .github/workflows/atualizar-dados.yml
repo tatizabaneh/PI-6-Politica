@@ -17,6 +17,14 @@ on:
         description: "Turnos (1, 2 ou 1,2). Vazio = todos publicados"
         default: ""
         required: false
+      boletins:
+        description: "Baixar boletins de urna + perfil do eleitorado"
+        type: boolean
+        default: true
+      candidatos:
+        description: "Atualizar candidatos, eleitos (2022, 2024 e ano) e fotos"
+        type: boolean
+        default: false
       refazer:
         description: "Reprocessar mesmo o que já existe"
         type: boolean
@@ -38,11 +46,22 @@ jobs:
 
       - run: pip install -r scripts/requirements.txt
 
-      - name: Malhas do IBGE e tabela TSE->IBGE (só na primeira vez)
+      - name: Malhas do IBGE e índice de municípios (só na primeira vez)
         run: |
-          if [ ! -f data/geo/tse_ibge.json ]; then python scripts/gerar_geo.py; fi
+          if [ ! -f data/geo/estados.json ]; then python scripts/gerar_geo.py;
+          elif [ ! -f data/geo/municipios.json ]; then python scripts/gerar_geo.py --so-indice; fi
 
-      - name: Baixar e agregar boletins de urna
+      - name: Deputados e senadores em exercício (APIs da Câmara e do Senado)
+        run: python scripts/representantes.py
+
+      - name: Candidatos, eleitos e fotos
+        if: ${{ inputs.candidatos || hashFiles('data/candidatos/*.json') == '' }}
+        env:
+          ANO: ${{ inputs.ano }}
+        run: python scripts/candidatos.py --anos "2022,2024,$ANO" --completo "$ANO"
+
+      - name: Baixar e agregar boletins de urna (+ perfil do eleitorado)
+        if: ${{ inputs.boletins }}
         env:
           ANO: ${{ inputs.ano }}
           UFS: ${{ inputs.ufs }}
@@ -69,4 +88,5 @@ jobs:
           git add data
           git diff --cached --quiet && echo "Nada mudou" && exit 0
           git commit -m "Dados TSE $ANO"
+          git pull --rebase
           git push

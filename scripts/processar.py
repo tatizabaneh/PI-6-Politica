@@ -1,167 +1,250 @@
 """
-Agrega um arquivo de Boletim de Urna (bweb_*.zip do TSE) por MUNICÍPIO.
+Agrega um Boletim de Urna (bweb_*.zip do TSE) por MUNICÍPIO e, se receber o
+perfil do eleitorado por seção, ESTIMA o "eleitor padrão" de cada candidato.
 
-O CSV de um estado pode ter vários GB (SP passa de 5 GB descompactado),
-então ele é lido direto de dentro do .zip, em pedaços (chunks), sem
-descompactar no disco. A saída é um JSON pequeno (dezenas/centenas de KB).
+Votos:  data/<ANO>/<turno>t/<UF>.json
+Perfil: data/<ANO>/<turno>t/perfil/<UF>.json
 
-Uso isolado (arquivo que você já baixou):
-    python scripts/processar.py caminho/bweb_1t_DF_051020261403.zip
-    python scripts/processar.py arquivo.zip --cargos 1,3,5,6 --saida data
+Como funciona a estimativa do perfil (o voto é secreto!):
+  cada urna tem um perfil conhecido (quantos homens/mulheres, faixas de idade,
+  escolaridade... entre os eleitores daquela seção). O perfil estimado dos
+  eleitores do candidato X é a média desses perfis ponderada pelos votos que X
+  teve em cada urna. Ex.: se X teve muitos votos em seções com eleitorado jovem,
+  o perfil estimado dele fica mais jovem. É uma "inferência ecológica": mostra
+  tendências, não o voto de indivíduos.
 
-Saída: data/<ANO>/<turno>t/<UF>.json
+Uso isolado (arquivos já baixados):
+    python scripts/processar.py bweb_1t_DF_....zip --perfil perfil_eleitor_secao_2026_DF.zip
 """
 from __future__ import annotations
 
 import argparse
-import io
 import json
 import sys
 import zipfile
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
+from scipy import sparse
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from tse import abrir_csv_do_zip, log  # noqa: E402
 
 # 1 Presidente, 3 Governador, 5 Senador, 6 Dep. Federal, 7 Dep. Estadual, 8 Dep. Distrital
-CARGOS_PADRAO = ["1", "3", "5"]
+MAJORITARIOS = ["1", "3", "5"]
+DEPUTADOS = ["6", "7", "8"]
+CARGOS_PADRAO = MAJORITARIOS + DEPUTADOS
+TOP_DEPUTADOS_MUN = 10      # deputados guardados por município (o total do estado guarda todos)
+TOP_PERFIL_MUN = 5          # candidatos com perfil estimado por município
+MIN_PCT_PERFIL_MUN = 0.03   # ... e com pelo menos 3% dos votos ali
 
 COLUNAS = [
     "ANO_ELEICAO", "NR_TURNO", "SG_UF", "CD_MUNICIPIO", "NM_MUNICIPIO",
     "NR_ZONA", "NR_SECAO", "CD_CARGO_PERGUNTA", "DS_CARGO_PERGUNTA",
     "DS_TIPO_VOTAVEL", "NR_VOTAVEL", "NM_VOTAVEL", "SG_PARTIDO",
-    "QT_VOTOS", "QT_APTOS", "QT_COMPARECIMENTO",
+    "QT_VOTOS", "QT_APTOS", "QT_COMPARECIMENTO", "DS_SECOES_AGREGADAS",
 ]
-
-# Códigos que o TSE usa no NR_VOTAVEL para branco e nulo
-CHAVE_TIPO = {"Branco": "B", "Nulo": "N"}
+SECAO = ["CD_MUNICIPIO", "NR_ZONA", "NR_SECAO"]
 
 
-def _abrir_csv(caminho_zip: Path):
-    z = zipfile.ZipFile(caminho_zip)
-    nomes = [n for n in z.namelist() if n.lower().endswith(".csv")]
-    if not nomes:
-        raise SystemExit(f"Nenhum CSV dentro de {caminho_zip}")
-    return io.TextIOWrapper(z.open(nomes[0]), encoding="latin1", newline="")
+def _chave(df: pd.DataFrame) -> pd.Series:
+    """Branco -> B, Nulo -> N, Legenda -> L<partido>, nominal -> número do candidato."""
+    tipo = df["DS_TIPO_VOTAVEL"].str.lower()
+    ch = df["NR_VOTAVEL"].copy()
+    ch[tipo.str.startswith("branco")] = "B"
+    ch[tipo.str.startswith("nulo")] = "N"
+    leg = tipo.str.startswith("legenda")
+    ch[leg] = "L" + df.loc[leg, "NR_VOTAVEL"]
+    return ch
 
 
-def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, chunksize=1_000_000) -> dict:
+def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksize=1_000_000):
     cargos = [str(c) for c in cargos]
-    votos_partes, secoes_partes, cand_partes, mun_partes = [], [], [], []
-    meta = {}
+    z = zipfile.ZipFile(caminho_zip)
+    cab = abrir_csv_do_zip(z).readline().replace('"', "").strip().split(";")
+    usar = [c for c in COLUNAS if c in cab]
 
-    leitor = pd.read_csv(
-        _abrir_csv(caminho_zip), sep=";", usecols=COLUNAS, dtype=str,
-        chunksize=chunksize, quotechar='"',
-    )
-    for i, df in enumerate(leitor):
+    votos_p, secoes_p, cand_p, mun_p, urnas_p, vsec_p = [], [], [], [], [], []
+    meta = {}
+    for i, df in enumerate(pd.read_csv(abrir_csv_do_zip(z), sep=";", usecols=usar,
+                                       dtype=str, chunksize=chunksize)):
         df = df[df["CD_CARGO_PERGUNTA"].isin(cargos)]
         if df.empty:
             continue
         if not meta:
-            meta = {
-                "ano": int(df["ANO_ELEICAO"].iloc[0]),
-                "turno": int(df["NR_TURNO"].iloc[0]),
-                "uf": df["SG_UF"].iloc[0],
-            }
-        df = df.assign(
-            QT_VOTOS=df["QT_VOTOS"].astype("int64"),
-            QT_APTOS=df["QT_APTOS"].astype("int64"),
-            QT_COMPARECIMENTO=df["QT_COMPARECIMENTO"].astype("int64"),
-        )
-        # Branco/nulo viram chaves "B"/"N"; o resto é o número do candidato.
-        # (Voto de legenda não existe para cargos majoritários; para deputado
-        #  ele fica com o número do partido, que é o comportamento esperado.)
-        chave = df["DS_TIPO_VOTAVEL"].map(CHAVE_TIPO).fillna(df["NR_VOTAVEL"])
-        df = df.assign(CHAVE=chave)
+            meta = {"ano": int(df["ANO_ELEICAO"].iloc[0]), "turno": int(df["NR_TURNO"].iloc[0]),
+                    "uf": df["SG_UF"].iloc[0]}
+        for k in SECAO:
+            df[k] = df[k].astype(int).astype(str)
+        for k in ("QT_VOTOS", "QT_APTOS", "QT_COMPARECIMENTO"):
+            df[k] = df[k].astype("int64")
+        df["CHAVE"] = _chave(df)
 
-        votos_partes.append(
-            df.groupby(["CD_CARGO_PERGUNTA", "CD_MUNICIPIO", "CHAVE"], sort=False)["QT_VOTOS"].sum()
-        )
-        # Aptos/comparecimento vêm repetidos em toda linha da seção -> 1 por seção e cargo
-        secoes_partes.append(
-            df.drop_duplicates(["CD_CARGO_PERGUNTA", "CD_MUNICIPIO", "NR_ZONA", "NR_SECAO"])
-            [["CD_CARGO_PERGUNTA", "CD_MUNICIPIO", "NR_ZONA", "NR_SECAO", "QT_APTOS", "QT_COMPARECIMENTO"]]
-        )
-        nominais = df[~df["DS_TIPO_VOTAVEL"].isin(CHAVE_TIPO.keys())]
-        cand_partes.append(
-            nominais.drop_duplicates(["CD_CARGO_PERGUNTA", "NR_VOTAVEL"])
-            [["CD_CARGO_PERGUNTA", "DS_CARGO_PERGUNTA", "NR_VOTAVEL", "NM_VOTAVEL", "SG_PARTIDO"]]
-        )
-        mun_partes.append(df.drop_duplicates("CD_MUNICIPIO")[["CD_MUNICIPIO", "NM_MUNICIPIO"]])
-        print(f"  chunk {i + 1}: {len(df):,} linhas úteis", file=sys.stderr)
+        votos_p.append(df.groupby(["CD_CARGO_PERGUNTA", "CD_MUNICIPIO", "CHAVE"], sort=False)["QT_VOTOS"].sum())
+        secoes_p.append(df.drop_duplicates(["CD_CARGO_PERGUNTA"] + SECAO)
+                        [["CD_CARGO_PERGUNTA"] + SECAO + ["QT_APTOS", "QT_COMPARECIMENTO"]])
+        nom = df[df["DS_TIPO_VOTAVEL"].str.lower().str.startswith("nominal")]
+        cand_p.append(nom.drop_duplicates(["CD_CARGO_PERGUNTA", "NR_VOTAVEL"])
+                      [["CD_CARGO_PERGUNTA", "DS_CARGO_PERGUNTA", "NR_VOTAVEL", "NM_VOTAVEL", "SG_PARTIDO"]])
+        mun_p.append(df.drop_duplicates("CD_MUNICIPIO")[["CD_MUNICIPIO", "NM_MUNICIPIO"]])
+        if perfil is not None:
+            u = df.groupby(SECAO, sort=False).agg(
+                COMP=("QT_COMPARECIMENTO", "max"),
+                AGREG=("DS_SECOES_AGREGADAS", "first") if "DS_SECOES_AGREGADAS" in df else ("NR_SECAO", "first"))
+            urnas_p.append(u)
+            maj = df[df["CD_CARGO_PERGUNTA"].isin(MAJORITARIOS) & ~df["CHAVE"].isin(["B", "N"])]
+            vsec_p.append(maj.groupby(["CD_CARGO_PERGUNTA"] + SECAO + ["CHAVE"], sort=False)["QT_VOTOS"].sum())
+        log(f"  chunk {i + 1}: {len(df):,} linhas úteis")
 
-    if not votos_partes:
+    if not votos_p:
         raise SystemExit(f"Nenhuma linha dos cargos {cargos} em {caminho_zip}")
 
-    votos = pd.concat(votos_partes).groupby(level=[0, 1, 2]).sum()
-    secoes = pd.concat(secoes_partes).drop_duplicates(
-        ["CD_CARGO_PERGUNTA", "CD_MUNICIPIO", "NR_ZONA", "NR_SECAO"])
+    votos = pd.concat(votos_p).groupby(level=[0, 1, 2]).sum()
+    secoes = pd.concat(secoes_p).drop_duplicates(["CD_CARGO_PERGUNTA"] + SECAO)
     comp = secoes.groupby(["CD_CARGO_PERGUNTA", "CD_MUNICIPIO"])[["QT_APTOS", "QT_COMPARECIMENTO"]].sum()
-    cand = pd.concat(cand_partes).drop_duplicates(["CD_CARGO_PERGUNTA", "NR_VOTAVEL"])
-    muns = pd.concat(mun_partes).drop_duplicates("CD_MUNICIPIO")
+    cand = pd.concat(cand_p).drop_duplicates(["CD_CARGO_PERGUNTA", "NR_VOTAVEL"])
+    muns = pd.concat(mun_p).drop_duplicates("CD_MUNICIPIO")
 
-    # ---------- monta o JSON ----------
-    out = {
-        **meta,
-        "cargos": {},        # "1": "Presidente"
-        "candidatos": {},    # "1": {"22": ["NOME", "PARTIDO"]}
-        "total": {},         # "1": {"aptos":.., "comp":.., "votos": {"22": n, "B": n, "N": n}}
-        "municipios": {},    # "97012": {"nome": "BRASÍLIA", "c": {"1": {"aptos","comp","votos"}}}
-    }
+    out = {**meta, "cargos": {}, "candidatos": {}, "total": {}, "municipios": {}}
     for r in cand.itertuples(index=False):
         out["cargos"][r.CD_CARGO_PERGUNTA] = r.DS_CARGO_PERGUNTA
         out["candidatos"].setdefault(r.CD_CARGO_PERGUNTA, {})[r.NR_VOTAVEL] = [r.NM_VOTAVEL, r.SG_PARTIDO]
-
-    nomes = dict(zip(muns["CD_MUNICIPIO"], muns["NM_MUNICIPIO"]))
-    for cd_mun, nome in nomes.items():
-        out["municipios"][cd_mun] = {"nome": nome, "c": {}}
-
+    for cd, nome in zip(muns["CD_MUNICIPIO"], muns["NM_MUNICIPIO"]):
+        out["municipios"][cd] = {"nome": nome, "c": {}}
     for (cargo, mun), row in comp.iterrows():
-        bloco = out["municipios"][mun]["c"].setdefault(cargo, {"votos": {}})
-        bloco["aptos"] = int(row.QT_APTOS)
-        bloco["comp"] = int(row.QT_COMPARECIMENTO)
+        b = out["municipios"][mun]["c"].setdefault(cargo, {"votos": {}})
+        b["aptos"], b["comp"] = int(row.QT_APTOS), int(row.QT_COMPARECIMENTO)
+    for (cargo, mun, ch), qt in votos.items():
+        out["municipios"][mun]["c"].setdefault(cargo, {"votos": {}})["votos"][ch] = int(qt)
 
-    for (cargo, mun, chave), qt in votos.items():
-        out["municipios"][mun]["c"].setdefault(cargo, {"votos": {}})["votos"][chave] = int(qt)
-
-    # total do estado = soma dos municípios
-    for mun in out["municipios"].values():
-        for cargo, b in mun["c"].items():
+    for m in out["municipios"].values():
+        for cargo, b in m["c"].items():
             t = out["total"].setdefault(cargo, {"aptos": 0, "comp": 0, "votos": {}})
             t["aptos"] += b.get("aptos", 0)
             t["comp"] += b.get("comp", 0)
             for k, v in b["votos"].items():
                 t["votos"][k] = t["votos"].get(k, 0) + v
 
-    # ordena votos do maior para o menor (facilita ler o JSON na mão)
-    def ordenar(d):
-        return dict(sorted(d.items(), key=lambda kv: -kv[1]))
-    for t in out["total"].values():
+    def ordenar(d, limite=None):
+        itens = sorted(d.items(), key=lambda kv: -kv[1])
+        if limite:  # deputados por município: só os N mais votados (+ brancos/nulos)
+            nominais = [kv for kv in itens if kv[0][0].isdigit()][:limite]
+            itens = nominais + [kv for kv in itens if kv[0] in ("B", "N")]  # legenda só no total do estado
+        return dict(itens)
+    def validos(votos):  # nominais + legenda (base do percentual dos deputados)
+        return sum(n for k, n in votos.items() if k not in ("B", "N"))
+    for cargo, t in out["total"].items():
+        if cargo in DEPUTADOS:
+            t["validos"] = validos(t["votos"])
         t["votos"] = ordenar(t["votos"])
-    for mun in out["municipios"].values():
-        for b in mun["c"].values():
-            b["votos"] = ordenar(b["votos"])
-    return out
+    for m in out["municipios"].values():
+        for cargo, b in m["c"].items():
+            if cargo in DEPUTADOS:
+                b["validos"] = validos(b["votos"])
+            b["votos"] = ordenar(b["votos"], TOP_DEPUTADOS_MUN if cargo in DEPUTADOS else None)
+    # nomes só dos deputados que aparecem em algum lugar (o arquivo fica bem menor)
+    for cargo in DEPUTADOS:
+        if cargo in out["candidatos"]:
+            usados = set(out["total"][cargo]["votos"])
+            out["candidatos"][cargo] = {k: v for k, v in out["candidatos"][cargo].items() if k in usados}
+
+    perfil_out = None
+    if perfil is not None and vsec_p:
+        perfil_out = estimar_perfil(perfil, pd.concat(urnas_p), pd.concat(vsec_p), out)
+    return out, perfil_out
 
 
-def salvar(dados: dict, raiz: Path) -> Path:
-    destino = raiz / str(dados["ano"]) / f"{dados['turno']}t" / f"{dados['uf']}.json"
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_text(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    return destino
+def estimar_perfil(perfil, urnas: pd.DataFrame, vsec: pd.Series, out: dict) -> dict:
+    indice, P, dims = perfil
+    urnas = urnas[~urnas.index.duplicated()].reset_index()
+    urnas["u"] = np.arange(len(urnas))
+
+    # cada urna = seção principal + seções agregadas a ela (ex.: "73 / 74")
+    linhas = []
+    for r in urnas.itertuples(index=False):
+        linhas.append((r.u, r.CD_MUNICIPIO, r.NR_ZONA, r.NR_SECAO))
+        ag = str(r.AGREG)
+        if ag and ag != r.NR_SECAO and "NULO" not in ag.upper():
+            for s in ag.split("/"):
+                s = s.strip()
+                if s.isdigit():
+                    linhas.append((r.u, r.CD_MUNICIPIO, r.NR_ZONA, str(int(s))))
+    mapa = pd.DataFrame(linhas, columns=["u"] + SECAO).merge(indice, on=SECAO, how="inner")
+    A = sparse.csr_matrix((np.ones(len(mapa)), (mapa["u"], mapa["pos"])), shape=(len(urnas), len(indice)))
+    Pu = np.asarray(A @ P)                      # perfil (contagens) de cada urna
+
+    # converte para proporções dentro de cada dimensão
+    S = np.zeros_like(Pu)
+    for d in dims:
+        bloco = Pu[:, d["ini"]:d["fim"]]
+        soma = bloco.sum(axis=1, keepdims=True)
+        S[:, d["ini"]:d["fim"]] = np.divide(bloco, soma, out=np.zeros_like(bloco), where=soma > 0)
+    tem_perfil = Pu[:, dims[0]["ini"]:dims[0]["fim"]].sum(axis=1) > 0
+
+    # --- "quem votou" em cada município: urnas pesadas pelo comparecimento
+    mun_cod = pd.Categorical(urnas["CD_MUNICIPIO"])
+    Wm = sparse.csr_matrix((urnas["COMP"].to_numpy(float) * tem_perfil, (mun_cod.codes, urnas["u"])),
+                           shape=(len(mun_cod.categories), len(urnas)))
+    Em = np.asarray(Wm @ S)
+
+    # --- cada candidato em cada município: urnas pesadas pelos votos dele
+    v = vsec.reset_index().merge(urnas[SECAO + ["u"]], on=SECAO, how="inner")
+    grupos = v.groupby(["CD_CARGO_PERGUNTA", "CD_MUNICIPIO", "CHAVE"], sort=False).ngroup()
+    chaves = v.groupby(["CD_CARGO_PERGUNTA", "CD_MUNICIPIO", "CHAVE"], sort=False).size().index
+    W = sparse.csr_matrix((v["QT_VOTOS"].to_numpy(float) * tem_perfil[v["u"]], (grupos, v["u"])),
+                          shape=(len(chaves), len(urnas)))
+    E = np.asarray(W @ S)
+    cobertura = float(W.sum() / max(v["QT_VOTOS"].sum(), 1))
+
+    inteiro = lambda x: [int(round(a)) for a in x]  # noqa: E731
+    res = {"dims": dims, "cobertura": round(cobertura, 4),
+           "uf": {"lugar": inteiro(Em.sum(axis=0)), "c": {}}, "municipios": {}}
+    for j, cd in enumerate(mun_cod.categories):
+        res["municipios"][cd] = {"lugar": inteiro(Em[j]), "c": {}}
+
+    # total do estado por candidato (todos) e por município (só os principais)
+    tot = pd.DataFrame(E, index=chaves).groupby(level=[0, 2]).sum()
+    for (cargo, ch), row in tot.iterrows():
+        res["uf"]["c"].setdefault(cargo, {})[ch] = inteiro(row.to_numpy())
+    for g, (cargo, mun, ch) in enumerate(chaves):
+        b = out["municipios"].get(mun, {}).get("c", {}).get(cargo)
+        if not b:
+            continue
+        ranking = [k for k in b["votos"] if k[0].isdigit()][:TOP_PERFIL_MUN]
+        validos = sum(n for k, n in b["votos"].items() if k[0].isdigit()) or 1
+        if ch in ranking and b["votos"][ch] / validos >= MIN_PCT_PERFIL_MUN:
+            res["municipios"][mun]["c"].setdefault(cargo, {})[ch] = inteiro(E[g])
+    log(f"  perfil estimado: {cobertura:.1%} dos votos em urnas com perfil conhecido")
+    return res
+
+
+def salvar_json(obj, caminho: Path) -> Path:
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    caminho.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    return caminho
+
+
+def salvar(dados: dict, perfil_out: dict | None, raiz: Path) -> Path:
+    base = raiz / str(dados["ano"]) / f"{dados['turno']}t"
+    if perfil_out:
+        salvar_json(perfil_out, base / "perfil" / f"{dados['uf']}.json")
+    return salvar_json(dados, base / f"{dados['uf']}.json")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("zips", nargs="+", type=Path)
-    ap.add_argument("--cargos", default=",".join(CARGOS_PADRAO),
-                    help="códigos separados por vírgula (padrão 1,3,5 = presidente, governador, senador)")
+    ap.add_argument("zip", type=Path)
+    ap.add_argument("--perfil", type=Path, help="perfil_eleitor_secao_<ano>_<UF>.zip (opcional)")
+    ap.add_argument("--cargos", default=",".join(CARGOS_PADRAO))
     ap.add_argument("--saida", type=Path, default=Path("data"))
     args = ap.parse_args()
-    for z in args.zips:
-        print(f"Processando {z} ...", file=sys.stderr)
-        dados = processar_zip(z, args.cargos.split(","))
-        print(f"  -> {salvar(dados, args.saida)}", file=sys.stderr)
+    perfil = None
+    if args.perfil:
+        from perfil import carregar
+        perfil = carregar(args.perfil)
+    dados, p = processar_zip(args.zip, args.cargos.split(","), perfil)
+    log(f"  -> {salvar(dados, p, args.saida)}")
 
 
 if __name__ == "__main__":

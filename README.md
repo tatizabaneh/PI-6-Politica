@@ -1,95 +1,90 @@
 # Mapa das Eleições — o que cada lugar votou × quem realmente ganhou
 
-Mapa interativo (estilo politicometro) com os Boletins de Urna do TSE.
-Para cada estado/município e cada cargo (Presidente, Governador, Senador) mostra
-o **mais votado ali** ao lado de **quem foi eleito de verdade** (Brasil para
-presidente, estado para governador e senador) e se os dois coincidem.
+Site estático (um `index.html`) com dados abertos do TSE, da Câmara e do Senado.
 
-## Como os dados ficam pequenos
+**Aba "Mapa da eleição"** — para Brasil, estado ou município:
+- o mais votado ali × quem foi eleito de verdade (presidente, governador, senador), com fotos;
+- votação detalhada, deputados mais votados e bancada eleita;
+- **eleitor padrão**: perfil de quem votou ali (gênero, idade, escolaridade, cor/raça) e o perfil
+  **estimado** dos eleitores de cada candidato;
+- representação em exercício: Câmara e Senado (Brasil), senadores/deputados/assembleia (estado),
+  prefeito e câmara municipal (cidade).
 
-Os boletins de urna brutos passam de 10 GB (só o DF tem 550 MB de CSV) e não
-cabem no GitHub (limite de 100 MB por arquivo). Por isso o pipeline:
+**Aba "Quem me representa"** — digite uma cidade e veja presidente, governador, prefeito,
+senadores, deputados federais e estaduais e vereadores em exercício, e os eleitos na eleição do mapa.
 
-1. baixa **um estado por vez** pela API do portal de dados abertos (sem clicar link por link);
-2. lê o CSV **direto de dentro do zip**, em pedaços;
-3. soma os votos por **município × cargo × candidato**;
-4. salva um JSON pequeno (o DF, 1 município, vira ~2 KB; SP, com 645, fica em algumas centenas de KB) e **apaga o zip**.
+## De onde vem cada coisa
 
-Só os JSONs agregados vão para o repositório.
+| Informação | Fonte | Script |
+|---|---|---|
+| Votos por seção | TSE — Resultados › Boletim de urna | `baixar_e_processar.py` |
+| Perfil do eleitorado por seção | TSE — Eleitorado › Perfil do eleitorado por seção | `baixar_e_processar.py` |
+| Candidatos, eleitos e fotos (2022, 2024, 2026) | TSE — Candidatos | `candidatos.py` |
+| Deputados federais em exercício | API da Câmara (`/api/v2/deputados`) | `representantes.py` |
+| Senadores em exercício | API do Senado (`/senador/lista/atual`) | `representantes.py` |
+| Contornos e códigos de município | IBGE (malhas) + tabela TSE↔IBGE | `gerar_geo.py` |
 
-```
-index.html                         o mapa (Leaflet, sem build)
-data/indice.json                   anos disponíveis
-data/<ano>/resumo.json             totais por estado + vencedores calculados
-data/<ano>/<1t|2t>/<UF>.json       votos por município
-data/geo/                          malhas do IBGE + tabela de códigos TSE -> IBGE
-scripts/baixar_e_processar.py      baixa e agrega (um estado por vez)
-scripts/processar.py               agrega um zip que você já tem
-scripts/gerar_geo.py               baixa as malhas do IBGE (uma vez)
-scripts/gerar_resumo.py            junta tudo e decide quem ganhou
-.github/workflows/atualizar-dados.yml   roda tudo nos servidores do GitHub
-```
+Quem está no cargo **hoje** (nov/2026): presidente, governadores e deputados estaduais eleitos em
+**2022**; prefeitos e vereadores eleitos em **2024**; deputados federais e senadores pelas APIs.
+Os eleitos em 2026 tomam posse em 2027 e aparecem separados. Substituições (vice que assumiu,
+suplente) e trocas de partido depois da eleição não aparecem nos dados do TSE.
 
-## Opção A — tudo pelo GitHub (não usa seu computador)
+## Como é estimado o "eleitor padrão" de um candidato
 
-1. Crie um repositório e suba estes arquivos.
-2. **Settings → Actions → General → Workflow permissions →** marque *Read and write permissions*.
-3. Aba **Actions → Atualizar dados do TSE → Run workflow**.
-   Para testar, rode primeiro com `ufs = DF,GO`; depois deixe vazio para todos os estados + exterior (ZZ).
-4. **Settings → Pages →** *Deploy from a branch*, `main`, pasta `/ (root)`.
-   O mapa fica em `https://SEU_USUARIO.github.io/SEU_REPO/`.
+O voto é secreto: ninguém sabe quem votou em quem. Mas sabemos, **para cada seção**, o perfil
+de quem está inscrito nela (TSE) e quantos votos cada candidato teve nela (boletim de urna).
+O perfil estimado dos eleitores do candidato X é a média dos perfis das seções, ponderada pelos
+votos de X em cada seção (seções agregadas na mesma urna são somadas). Isso é uma *inferência
+ecológica*: mostra tendências (X foi melhor em seções mais jovens), não o voto de indivíduos.
+Dentro de uma cidade pequena as seções se parecem, então as diferenças entre candidatos ficam
+pequenas; elas aparecem mais no estado e no Brasil.
 
-Quando o TSE publicar o 2º turno, rode o workflow de novo: ele pula o que já
-foi processado e só baixa o que é novo.
+Cor/raça só passou a ser coletada recentemente e grande parte do eleitorado ainda aparece como
+"não informado"; o site mostra a porcentagem informada.
 
-## Opção B — no seu computador
+## Rodar pelo GitHub Actions
+
+1. *Settings → Actions → General → Workflow permissions →* **Read and write permissions**.
+2. *Actions → Atualizar dados do TSE → Run workflow*. Opções:
+   - **ufs**: vazio = todos os estados + exterior (`ZZ`); para testar, `DF,GO`;
+   - **boletins**: baixa boletins de urna + perfil do eleitorado;
+   - **candidatos**: atualiza candidatos/eleitos/fotos de 2022, 2024 e do ano (roda sozinho na 1ª vez);
+   - **refazer**: reprocessa o que já existe.
+3. *Settings → Pages →* branch `main`, pasta `/ (root)`.
+
+Estados já processados são pulados. Um estado processado no formato antigo (sem perfil) é
+refeito automaticamente. Se a execução passar do limite de 6 h do GitHub, rode em lotes
+(ex.: `SP` sozinho, depois `MG,RJ,BA`, depois o resto).
+
+## Rodar no computador
 
 ```bash
 pip install -r scripts/requirements.txt
-python scripts/gerar_geo.py                          # uma vez
-python scripts/baixar_e_processar.py --ufs DF,GO     # ou sem --ufs para todos
+python scripts/gerar_geo.py                 # uma vez (malhas + índice de cidades)
+python scripts/representantes.py            # Câmara e Senado
+python scripts/candidatos.py                # candidatos/eleitos/fotos 2022, 2024, 2026
+python scripts/baixar_e_processar.py --ufs DF,GO
 python scripts/gerar_resumo.py --ano 2026
-python -m http.server 8000                           # abra http://localhost:8000
+python -m http.server 8000                  # abra http://localhost:8000
 ```
 
-Um zip que você já baixou: `python scripts/processar.py bweb_1t_DF_051020261403.zip`.
-Ver o que existe sem baixar: `python scripts/baixar_e_processar.py --listar`.
+## Arquivos gerados
 
-> Abrir o `index.html` com duplo clique (file://) não funciona: o navegador bloqueia
-> a leitura dos JSONs. Use o GitHub Pages ou o `http.server`.
-
-## Ler os dados de outro lugar
-
-No topo do `<script>` do `index.html`, `CONFIG.DATA_BASE` diz de onde vêm os JSONs:
-
-- `"./data"` — mesmo repositório publicado no GitHub Pages;
-- `"https://raw.githubusercontent.com/SEU_USUARIO/SEU_REPO/main/data"` — direto do repositório;
-- `"https://cdn.jsdelivr.net/gh/SEU_USUARIO/SEU_REPO@main/data"` — via CDN (mais rápido, cache de ~12 h).
-
-Ou sem editar nada: `index.html?dados=https://...`.
-
-## Regras do "resultado real" (`gerar_resumo.py`)
-
-| Cargo | Onde é decidido | Regra |
-|---|---|---|
-| Presidente | Brasil (inclui exterior) | 2º turno se existir; senão >50% dos válidos no 1º |
-| Governador | Estado | igual ao presidente |
-| Senador | Estado | maioria simples, **2 vagas em 2026** (1 em 2022) |
-
-Se só o 1º turno estiver carregado e ninguém passou de 50%, aparece "foi ao 2º turno"
-com os dois finalistas. Deputados são eleitos por quociente eleitoral, então não entram
-nessa comparação (dá para agregá-los com `--cargos 1,3,5,6,7,8`, mas o mapa só mostra os majoritários).
+```
+data/indice.json                         anos disponíveis
+data/<ano>/resumo.json                   totais por estado + vencedores
+data/<ano>/<1t|2t>/<UF>.json             votos por município (majoritários + top 10 deputados)
+data/<ano>/<1t|2t>/perfil/<UF>.json      perfil de quem votou + estimativa por candidato
+data/<ano>/<1t|2t>/perfil/BR.json        idem, Brasil (presidente)
+data/candidatos/<ano>.json               candidatos/eleitos das eleições gerais
+data/candidatos/2024/<UF>.json           prefeitos e vereadores eleitos
+data/fotos/<ano>/<id>.jpg                fotos reduzidas
+data/representantes/camara.json|senado.json
+data/geo/...                             malhas, tabela TSE↔IBGE, índice de cidades
+```
 
 ## Alterar os dados
 
-- **Corrigir algo à mão:** edite o JSON em `data/<ano>/<turno>t/<UF>.json` e rode
-  `python scripts/gerar_resumo.py --ano <ano>` para recalcular totais e vencedores.
-- **Mudar a agregação** (outros cargos, outro nível): ajuste `processar.py` e rode o
-  workflow com *refazer* marcado.
-- **Nível escola/local de votação:** o boletim traz `NR_LOCAL_VOTACAO`, mas não o nome
-  da escola; o nome vem do dataset "Eleitorado — Locais de votação" do mesmo portal.
-  O perfil do eleitor (idade, escolaridade etc.) não está no boletim de urna; está no
-  dataset "Perfil do eleitorado por seção".
-
-Fontes: TSE — Portal de Dados Abertos (boletins de urna); IBGE — API de malhas;
-tabela TSE↔IBGE: github.com/betafcc/Municipios-Brasileiros-TSE.
+Edite o JSON e rode `python scripts/gerar_resumo.py --ano <ano>` para recalcular totais e
+vencedores. Os limites (deputados por cidade, candidatos com perfil por cidade) ficam no topo de
+`scripts/processar.py`.

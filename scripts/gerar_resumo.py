@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 # Senado renova 2/3 (2 vagas) e 1/3 (1 vaga) alternadamente
@@ -69,6 +70,52 @@ def decidir(cargo: str, por_turno: dict, vagas_sen: int) -> dict:
             "situacao": "foi ao 2º turno (dados do 2º turno ainda não carregados)"}
 
 
+def perfil_brasil(pasta: Path):
+    """Soma os perfis de presidente de todos os estados em perfil/BR.json.
+    As categorias podem variar entre estados, então a soma é feita pelo rótulo."""
+    arqs = [a for a in sorted(pasta.glob("*.json")) if a.stem != "BR"]
+    if not arqs:
+        return
+    dims, lugar, cands = {}, {}, {}
+    for a in arqs:
+        p = json.loads(a.read_text(encoding="utf-8"))
+        for d in p["dims"]:
+            alvo = dims.setdefault(d["id"], {"id": d["id"], "nome": d["nome"], "cats": [], "idades": {}})
+            for i, c in enumerate(d["cats"]):
+                if c not in alvo["cats"]:
+                    alvo["cats"].append(c)
+                if "idades" in d:
+                    alvo["idades"][c] = d["idades"][i]
+
+        def acumula(dest, arr):
+            for d in p["dims"]:
+                for i, c in enumerate(d["cats"]):
+                    dest[(d["id"], c)] = dest.get((d["id"], c), 0) + arr[d["ini"] + i]
+        if p["uf"]["lugar"]:
+            acumula(lugar, p["uf"]["lugar"])
+        for nr, arr in p["uf"]["c"].get("1", {}).items():
+            acumula(cands.setdefault(nr, {}), arr)
+
+    lista, ini = [], 0
+    for d in dims.values():
+        if d["id"] == "idade":
+            d["cats"].sort(key=lambda c: d["idades"].get(c) or 999)
+        n = len(d["cats"])
+        item = {"id": d["id"], "nome": d["nome"], "cats": d["cats"], "ini": ini, "fim": ini + n,
+                "ni": [i for i, c in enumerate(d["cats"]) if re.search(r"n[ãa]o informad|inv[áa]lid", c, re.I)]}
+        if d["id"] == "idade":
+            item["idades"] = [d["idades"].get(c) for c in d["cats"]]
+        lista.append(item)
+        ini += n
+
+    def vetor(acc):
+        return [acc.get((d["id"], c), 0) for d in lista for c in d["cats"]]
+    out = {"dims": lista, "uf": {"lugar": vetor(lugar), "c": {"1": {nr: vetor(a) for nr, a in cands.items()}}},
+           "municipios": {}}
+    (pasta / "BR.json").write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print(f"OK: {pasta / 'BR.json'} ({len(arqs)} estados)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ano", type=int, default=2026)
@@ -113,8 +160,11 @@ def main():
                 arq.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
             resumo["cargos"].update(d["cargos"])
-            resumo["ufs"].setdefault(uf, {})[turno] = d["total"]
+            # deputados ficam só no arquivo do estado (são milhares de nomes)
+            resumo["ufs"].setdefault(uf, {})[turno] = {c: t for c, t in d["total"].items() if c in ESCOPO}
             for cargo, cands in d["candidatos"].items():
+                if cargo not in ESCOPO:
+                    continue
                 escopo = "BR" if ESCOPO.get(cargo) == "BR" else uf
                 resumo["candidatos"].setdefault(cargo, {}).setdefault(escopo, {}).update(cands)
             for cargo, tot in d["total"].items():
@@ -135,6 +185,22 @@ def main():
         resumo["resultado"][cargo] = {
             esc: decidir(cargo, pt, resumo["vagas"]["5"]) for esc, pt in alvos.items() if pt
         }
+
+    # Se já existe a lista oficial de candidatos (scripts/candidatos.py), a situação
+    # "Eleito" do TSE prevalece sobre o cálculo acima.
+    arq_cand = args.dados / "candidatos" / f"{args.ano}.json"
+    if arq_cand.exists():
+        oficiais = json.loads(arq_cand.read_text(encoding="utf-8"))
+        for cargo in ESCOPO:
+            for esc, cands in oficiais.get(cargo, {}).items():
+                eleitos = [nr for nr, c in cands.items() if c.get("sit", "").lower().startswith("eleito")]
+                if eleitos:
+                    r = resumo["resultado"].setdefault(cargo, {}).setdefault(esc, {})
+                    r.update({"eleitos": eleitos, "situacao": "eleito (resultado oficial do TSE)"})
+                    r.pop("finalistas", None)
+
+    for turno in resumo["turnos"]:
+        perfil_brasil(pasta_ano / f"{turno}t" / "perfil")
 
     (pasta_ano / "resumo.json").write_text(
         json.dumps(resumo, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
