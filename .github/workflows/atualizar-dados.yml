@@ -1,0 +1,72 @@
+# Roda o download + agregação nos servidores do GitHub (não usa seu computador).
+# Como usar: aba "Actions" do repositório -> "Atualizar dados do TSE" -> "Run workflow".
+name: Atualizar dados do TSE
+
+on:
+  workflow_dispatch:
+    inputs:
+      ano:
+        description: "Ano da eleição"
+        default: "2026"
+        required: true
+      ufs:
+        description: "Estados (ex.: DF,GO,ZZ). Vazio = todos + exterior"
+        default: ""
+        required: false
+      turnos:
+        description: "Turnos (1, 2 ou 1,2). Vazio = todos publicados"
+        default: ""
+        required: false
+      refazer:
+        description: "Reprocessar mesmo o que já existe"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  dados:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r scripts/requirements.txt
+
+      - name: Malhas do IBGE e tabela TSE->IBGE (só na primeira vez)
+        run: |
+          if [ ! -f data/geo/tse_ibge.json ]; then python scripts/gerar_geo.py; fi
+
+      - name: Baixar e agregar boletins de urna
+        env:
+          ANO: ${{ inputs.ano }}
+          UFS: ${{ inputs.ufs }}
+          TURNOS: ${{ inputs.turnos }}
+          REFAZER: ${{ inputs.refazer }}
+        run: |
+          ARGS=(--ano "$ANO")
+          [ -n "$UFS" ] && ARGS+=(--ufs "$UFS")
+          [ -n "$TURNOS" ] && ARGS+=(--turnos "$TURNOS")
+          [ "$REFAZER" = "true" ] && ARGS+=(--refazer)
+          python scripts/baixar_e_processar.py "${ARGS[@]}"
+
+      - name: Gerar resumo e vencedores
+        env:
+          ANO: ${{ inputs.ano }}
+        run: python scripts/gerar_resumo.py --ano "$ANO"
+
+      - name: Salvar no repositório
+        env:
+          ANO: ${{ inputs.ano }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && echo "Nada mudou" && exit 0
+          git commit -m "Dados TSE $ANO"
+          git push

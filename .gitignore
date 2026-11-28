@@ -1,0 +1,5 @@
+# zips e CSVs brutos do TSE são grandes demais para o GitHub (limite de 100 MB por arquivo)
+zips/
+*.zip
+*.csv
+__pycache__/
