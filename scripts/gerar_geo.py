@@ -42,7 +42,7 @@ def get(url: str) -> bytes:
 def arredondar(geo: dict, casas: int = 4) -> dict:
     """Corta casas decimais das coordenadas: ~11 m de precisão e arquivo bem menor."""
     def rec(c):
-        return round(c, casas) if isinstance(c, float) else [rec(x) for x in c]
+        return round(c, casas) if isinstance(c, (int, float)) else [rec(x) for x in c]
     for f in geo["features"]:
         f["geometry"]["coordinates"] = rec(f["geometry"]["coordinates"])
     return geo
