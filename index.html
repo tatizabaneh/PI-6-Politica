@@ -247,6 +247,8 @@ const mapa = L.map("mapa", { zoomSnap: 0.25, attributionControl: true, minZoom: 
 mapa.attributionControl.setPrefix(false).addAttribution("Votos: TSE (dados abertos) · Malhas: IBGE");
 let camada = null;
 
+new ResizeObserver(() => mapa.invalidateSize()).observe($("mapa"));
+
 function estilo(cor) {
   return { fillColor: cor, fillOpacity: 0.92, color: css("--borda-geo"), weight: estado.uf ? 0.4 : 1, opacity: 1 };
 }
@@ -291,6 +293,7 @@ async function desenhar() {
       });
     },
   }).addTo(mapa);
+  mapa.invalidateSize();
   if (camada.getBounds().isValid()) mapa.fitBounds(camada.getBounds(), { padding: [20, 20] });
 
   trilha();
