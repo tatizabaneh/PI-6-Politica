@@ -24,13 +24,18 @@ CAMARA = "https://dadosabertos.camara.leg.br/api/v2/deputados?itens=100&ordem=AS
 SENADO = "https://legis.senado.leg.br/dadosabertos/senador/lista/atual.json"
 
 
+def https(url):
+    """fotos com http:// são bloqueadas em sites https (GitHub Pages)"""
+    return url.replace("http://", "https://", 1) if isinstance(url, str) else url
+
+
 def camara():
     membros, url = [], CAMARA
     while url:
         pag = get_json(url)
         for d in pag["dados"]:
             membros.append({"n": d["nome"], "p": d["siglaPartido"], "uf": d["siglaUf"],
-                            "f": d.get("urlFoto"), "id": d["id"]})
+                            "f": https(d.get("urlFoto")), "id": d["id"]})
         url = next((l["href"] for l in pag.get("links", []) if l.get("rel") == "next"), None)
     return membros
 
@@ -43,7 +48,7 @@ def senado():
     for p in raiz:
         i = p["IdentificacaoParlamentar"]
         membros.append({"n": i.get("NomeParlamentar"), "p": i.get("SiglaPartidoParlamentar"),
-                        "uf": i.get("UfParlamentar"), "f": i.get("UrlFotoParlamentar"),
+                        "uf": i.get("UfParlamentar"), "f": https(i.get("UrlFotoParlamentar")),
                         "id": i.get("CodigoParlamentar")})
     return membros
 

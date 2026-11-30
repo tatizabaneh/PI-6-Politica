@@ -33,6 +33,11 @@ on:
 permissions:
   contents: write
 
+# um workflow por vez: o seguinte espera na fila (no máximo 1 esperando)
+concurrency:
+  group: dados-tse
+  cancel-in-progress: false
+
 jobs:
   dados:
     runs-on: ubuntu-latest

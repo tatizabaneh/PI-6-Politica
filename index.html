@@ -30,7 +30,7 @@
     --sim:      #1d7a55;   /* coincide        */
     --parcial:  #8a7fc4;
     --nao:      #f0a04b;   /* não coincide    */
-    --borda-geo: #f4f3ef;
+    --borda-geo: #8f8d86;   /* contorno dos estados/municípios */
     --ok: #1d7a55; --erro: #b3261e;
     --serif: "Lora", Georgia, serif;
     --mono: "IBM Plex Mono", ui-monospace, monospace;
@@ -154,6 +154,15 @@
   .pbar .v { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.2; }
   .pbar .v small { display: block; color: var(--text-secondary); font-size: 11px; }
   .dif { font-size: 11px; font-weight: 700; }
+  .pbar2 { display: grid; grid-template-columns: 118px 1fr 1fr; gap: 10px; align-items: center; font-size: 12.5px; padding: 4px 0; border-bottom: 1px dashed #dedcd6; }
+  .pbar2.cab { font: 500 10px var(--mono); text-transform: uppercase; color: var(--text-secondary); border: 0; padding: 0 0 2px; }
+  .pbar2 .col { display: grid; grid-template-columns: 1fr 44px; gap: 6px; align-items: center; }
+  .pbar2 .col b { text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
+  .pbar2 .col b.acima { color: var(--sim); } .pbar2 .col b.abaixo { color: #b8681e; }
+  .trilho2 { position: relative; height: 9px; background: #e2e0da; border-radius: 4px; }
+  .trilho2 .b { height: 100%; border-radius: 4px; min-width: 2px; }
+  .trilho2 .b.c { background: var(--grafite); } .trilho2 .b.t { background: #9d9b94; }
+  .trilho2 .media { position: absolute; top: -3px; width: 2px; height: 15px; background: var(--grafite); }
   .dif.mais-p { color: var(--sim); } .dif.menos-p { color: #b8681e; }
   .destaque { margin-top: 10px; padding: 8px 11px; border-radius: 10px; background: var(--surface-2); font-size: 13px; border-left: 3px solid var(--grafite); }
   table.todos { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 8px; }
@@ -236,9 +245,23 @@ const CONFIG = {
   ANO_ATUAIS: 2022,                  // eleição geral que elegeu quem está no cargo hoje
   ANO_MUNICIPAL: 2024,               // eleição que elegeu prefeitos e vereadores atuais
   // Cores fixas: primeiro procura pelo nome do candidato, depois pelo partido.
-  CORES_FIXAS_NOME: [[/\bLULA\b/i, "--vermelho"], [/BOLSONARO/i, "--azul"]],
-  CORES_FIXAS_PARTIDO: { PT: "--vermelho", PL: "--azul" },
-  CORES_LIVRES: ["--agua", "--ambar"],   // para os demais (até 2; o resto vira "Outros")
+  // Cores dos partidos (sigla do TSE -> cor). Partido fora da tabela recebe uma das
+  // CORES_LIVRES (até 2) e o resto vira "Outros". Lula e qualquer "Bolsonaro" usam
+  // sempre a cor do PT e do PL, respectivamente.
+  // Fonte: pt.wikipedia.org/wiki/Predefinição:Cor_de_partido_político/BRA
+  // (chave = sigla do TSE sem acentos e sem espaços; "PC do B" vira PCDOB)
+  CORES_PARTIDO: {
+    PT: "#C0122D", PL: "#30306C", MDB: "#009959", PSD: "#FFA400", PP: "#54b8ea",
+    UNIAO: "#00A0DF", REPUBLICANOS: "#005CA9", PSB: "#FFCC00", PDT: "#FE8E6D", PSDB: "#0f2bc5",
+    PSOL: "#68018D", PODE: "#00d663", NOVO: "#ec671c", PCDOB: "#800314", PV: "#01652F",
+    REDE: "#3ca08c", AVANTE: "#2EABB1", SOLIDARIEDADE: "#f37021", PRD: "#007C3C", CIDADANIA: "#ec008c",
+    DC: "#c89721", MISSAO: "#FCBE26", MOBILIZA: "#DD3333", PCB: "#a8231c", PCO: "#9F030A",
+    PSTU: "#c92127", UP: "#000000", PRTB: "#0047ab", AGIR: "#01369E",
+    // partidos de 2022 que depois mudaram/fundiram (aparecem nos eleitos de 2022)
+    PTB: "#005533", PROS: "#f48c24", PSC: "#006f41", PATRIOTA: "#4AA561", PMN: "#CF7676", DEM: "#8CC63E", PSL: "#054577",
+  },
+  CORES_FIXAS_NOME: [[/\bLULA\b/i, "PT"], [/BOLSONARO/i, "PL"]],
+  CORES_LIVRES: ["--agua", "--ambar"],
 };
 
 const UFS = ["AC","AL","AP","AM","BA","CE","DF","ES","GO","MA","MT","MS","MG","PA","PB","PR","PE","PI","RJ","RN","RS","RO","RR","SC","SP","SE","TO"];
@@ -320,7 +343,8 @@ const iniciais = n => String(n || "?").split(/\s+/).filter(Boolean).slice(0, 2).
 function foto(f, nome, grande = false) {
   const cls = "av" + (grande ? " g" : "");
   if (!f) return `<span class="${cls}" aria-hidden="true">${esc(iniciais(nome))}</span>`;
-  const src = /^https?:/.test(f) ? f : `${CONFIG.DATA_BASE}/${f}`;
+  // fotos da Câmara/Senado às vezes vêm com http:// e o navegador bloqueia em sites https
+  const src = /^https?:/.test(f) ? f.replace(/^http:/, "https:") : `${CONFIG.DATA_BASE}/${f}`;
   return `<img class="${cls}" src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"
     onerror="this.outerHTML='<span class=&quot;${cls}&quot;>${esc(iniciais(nome))}</span>'">`;
 }
@@ -351,9 +375,11 @@ function bancada(membros, { rotulo = "Ver todos os nomes", vazio = "Sem dados." 
 function chaveCor(cargo) {
   return (estado.uf === null && resumo.escopo[cargo] !== "BR") ? "partido" : "candidato";
 }
+const valorCor = v => (v && v.startsWith("--") ? css(v) : v);
 function corFixa(nome, partido) {
-  for (const [re, v] of CONFIG.CORES_FIXAS_NOME) if (nome && re.test(nome)) return v;
-  return CONFIG.CORES_FIXAS_PARTIDO[partido] || null;
+  const chave = p => semAcento(p || "").toUpperCase().replace(/\s+/g, "");
+  for (const [re, p] of CONFIG.CORES_FIXAS_NOME) if (nome && re.test(nome)) return valorCor(CONFIG.CORES_PARTIDO[chave(p)]);
+  return valorCor(CONFIG.CORES_PARTIDO[chave(partido)]) || null;
 }
 function ordemDoTurno(tipo, cargo, turno, dadosUF) {
   if (tipo === "partido") {
@@ -382,7 +408,7 @@ function paleta(cargo, turno, dadosUF) {
   for (const k of ordem) {
     const i = info(k);
     const fixa = corFixa(i.nome, i.partido);
-    if (fixa) mapaCor.set(k, css(fixa));
+    if (fixa) mapaCor.set(k, fixa);
     else if (livres.length && ordem.indexOf(k) < 4) mapaCor.set(k, css(livres.shift()));
   }
   // legenda: quem tem cor própria, na ordem de votos
@@ -398,8 +424,20 @@ mapa.attributionControl.setPrefix(false).addAttribution("Votos e perfil: TSE · 
 let camada = null;
 new ResizeObserver(() => mapa.invalidateSize()).observe($("mapa"));
 
-function estilo(cor) {
-  return { fillColor: cor, fillOpacity: 0.95, color: css("--borda-geo"), weight: estado.uf ? 0.5 : 1.2, opacity: 1 };
+function estilo(cor, selecionado = false) {
+  return selecionado
+    ? { fillColor: cor, fillOpacity: 0.95, color: "#ffffff", weight: 3.5, opacity: 1 }
+    : { fillColor: cor, fillOpacity: 0.95, color: css("--borda-geo"), weight: estado.uf ? 0.6 : 1, opacity: 1 };
+}
+let dadosUFAtual = null, lugarDeAtual = null, ajustarAoMostrar = false;
+const ehSelecionado = f => estado.lugar?.tipo === "MUN" && lugarDeAtual?.(f)?.cd === estado.lugar.cd;
+/** realça (contorno branco) a cidade selecionada e a traz para frente */
+function realcarSelecao() {
+  if (!camada) return;
+  camada.eachLayer(l => {
+    camada.resetStyle(l);
+    if (ehSelecionado(l.feature)) l.bringToFront();
+  });
 }
 
 async function desenhar() {
@@ -412,6 +450,8 @@ async function desenhar() {
   const porIbge = {};
   if (dadosUF) for (const [cd, m] of Object.entries(dadosUF.municipios)) if (m.ibge) porIbge[m.ibge] = cd;
   const lugarDe = f => uf ? { tipo: "MUN", uf, cd: porIbge[f.properties.codarea] } : { tipo: "UF", uf: f.properties.uf };
+  dadosUFAtual = dadosUF; lugarDeAtual = lugarDe;
+  const vencedores = new Set();   // para a legenda mostrar só quem aparece no mapa
 
   function corDe(f) {
     const lugar = lugarDe(f);
@@ -419,12 +459,15 @@ async function desenhar() {
     if (modo === "acerto") return ca[comparar(lugar, cargo, turno, dadosUF).status];
     const top = ranking(votosDe(lugar, cargo, turno, dadosUF)?.votos)[0];
     if (!top) return css("--sem-dado");
-    return pal.cor(pal.tipo === "partido" ? cand(cargo, lugar.uf, top.nr).partido : top.nr);
+    const k = pal.tipo === "partido" ? cand(cargo, lugar.uf, top.nr).partido : top.nr;
+    vencedores.add(k);
+    return pal.cor(k);
   }
+  const cores = new Map(geo.features.map(f => [f, corDe(f)]));
 
   if (camada) camada.remove();
   camada = L.geoJSON(geo, {
-    style: f => estilo(corDe(f)),
+    style: f => estilo(cores.get(f) ?? corDe(f), ehSelecionado(f)),
     onEachFeature: (f, layer) => {
       layer.bindTooltip(() => tooltip(lugarDe(f), dadosUF), { sticky: true });
       layer.on({
@@ -438,17 +481,23 @@ async function desenhar() {
       });
     },
   }).addTo(mapa);
-  mapa.invalidateSize();
-  if (camada.getBounds().isValid()) mapa.fitBounds(camada.getBounds(), { padding: [20, 20] });
+  realcarSelecao();
+  if ($("tela-mapa").classList.contains("mapa-min")) ajustarAoMostrar = true;   // mapa escondido: ajusta ao reabrir
+  else ajustarMapa();
 
   trilha();
-  legenda(pal, dadosUF);
+  legenda(pal, dadosUF, vencedores);
   painel(dadosUF);
 }
 
+function ajustarMapa() {
+  mapa.invalidateSize();
+  if (camada?.getBounds().isValid()) mapa.fitBounds(camada.getBounds(), { padding: [20, 20] });
+}
 function selecionar(lugar, dadosUF) {
   estado.lugar = lugar; estado.perfilSel = ""; estado.perfilCargo = null;
   $("painel").scrollTop = 0;
+  realcarSelecao();
   painel(dadosUF);
 }
 
@@ -474,7 +523,7 @@ function trilha() {
 }
 document.addEventListener("click", e => { if (e.target.closest("[data-voltar]")) irPara(null); });
 
-function legenda(pal, dadosUF) {
+function legenda(pal, dadosUF, vencedores) {
   const el = $("legenda");
   const { cargo, modo } = estado;
   if (modo === "acerto") {
@@ -485,12 +534,12 @@ function legenda(pal, dadosUF) {
     return;
   }
   const e = escopoReal(cargo, estado.uf);
-  const itens = pal.legenda.map(k => {
+  const itens = pal.ordem.filter(k => vencedores.has(k) && pal.legenda.includes(k)).map(k => {
     const rot = pal.tipo === "partido" ? esc(k)
       : (() => { const c = cand(cargo, e, k, dadosUF); return `${esc(titulo(c.nome))} <small style="color:var(--text-secondary)">${esc(c.partido)}</small>`; })();
     return `<div class="leg-item"><span class="sw" style="background:${pal.cor(k)}"></span>${rot}</div>`;
   });
-  if (pal.temOutros) itens.push(`<div class="leg-item"><span class="sw" style="background:${css("--outros")}"></span>Outros</div>`);
+  if ([...vencedores].some(k => !pal.legenda.includes(k))) itens.push(`<div class="leg-item"><span class="sw" style="background:${css("--outros")}"></span>Outros</div>`);
   el.innerHTML = `<div class="titulo">${esc(resumo.cargos[cargo])} · mais votado ${pal.tipo === "partido" ? "(partido do 1º colocado)" : "no lugar"}</div>` +
     (itens.join("") || '<span class="vazio">sem votação neste turno</span>');
 }
@@ -577,7 +626,7 @@ async function painel(dadosUF) {
   }
   h += `<div id="slot-perfil"></div><div id="slot-deputados"></div><div id="slot-bancadas"></div></div>`;
   $("painel").innerHTML = h;
-  $("ver-uf")?.addEventListener("click", () => { estado.lugar = null; estado.perfilSel = ""; painel(dadosUF); });
+  $("ver-uf")?.addEventListener("click", () => { estado.lugar = null; estado.perfilSel = ""; realcarSelecao(); painel(dadosUF); });
   $("btn-mostrar")?.addEventListener("click", alternarMapa);
 
   const [perfilHtml, depHtml, bancHtml] = await Promise.all([
@@ -620,6 +669,14 @@ function analisar(arr, dims) {
     out[d.id] = r;
   }
   return out;
+}
+function grupoTexto(id, c) {
+  const l = c.toLowerCase();
+  if (id === "genero") return /^fem/.test(l) ? "mulheres" : /^masc/.test(l) ? "homens" : l;
+  if (id === "idade") return "pessoas de " + l;
+  if (id === "escolaridade") return "pessoas com " + l.replace(/^lê e escreve/, "leitura e escrita");
+  if (id === "raca") return "pessoas de cor/raça " + l;
+  return l;
 }
 function frase(a) {
   const g = a.genero?.moda?.c || "";
@@ -688,38 +745,61 @@ async function cartaoPerfil(lugar, dadosUF) {
       <div class="tipico" ${sel ? "" : 'style="grid-column:1/-1"'}><div class="rot">Eleitor típico de quem votou em ${esc(nomeLugar(lugar, dadosUF))}</div>
         <div class="frase">${esc(frase(ref))}</div></div></div>`;
 
+  const DIMS_TELA = ["genero", "idade", "escolaridade", "raca"];
   if (sel) {
-    let melhor = null;
-    for (const [id, r] of Object.entries(alvo)) {
-      if (id === "estado_civil") continue;
-      r.lista.forEach((x, i) => {
-        const d = x.p - (ref[id]?.lista[i]?.p || 0);
-        if (x.p >= 0.05 && (!melhor || d > melhor.d)) melhor = { d, c: x.c, dim: r.nome };
-      });
+    // taxa de voto por grupo: dos eleitores do grupo que votaram aqui, quantos % escolheram o candidato
+    //   = (fatia do grupo entre os eleitores do candidato) / (fatia do grupo entre todos) × (votos do candidato / comparecimento)
+    const nomeC = esc(titulo(csel.nome));
+    const geral = blocoV?.comp ? (votos[sel] || 0) / blocoV.comp : null;
+    const taxa = (id, i) => { const rp = ref[id].lista[i]?.p || 0; return rp && geral != null ? alvo[id].lista[i].p / rp * geral : 0; };
+    const grupos = [];
+    for (const id of DIMS_TELA) if (alvo[id]) alvo[id].lista.forEach((x, i) => {
+      if ((ref[id].lista[i]?.p || 0) >= 0.05) grupos.push({ id, c: x.c, t: taxa(id, i), comp: x.p });
+    });
+    grupos.sort((a, b) => b.t - a.t);
+    const ex = alvo.genero ? alvo.genero.lista.map((x, i) => ({ c: x.c, p: x.p, t: taxa("genero", i) })).sort((a, b) => b.p - a.p)[0] : null;
+    if (geral != null) {
+      h += `<div class="destaque"><b>Como ler as barras</b><br>
+        <span class="sw" style="display:inline-block;background:var(--grafite);vertical-align:-1px"></span>
+        <b>Preta — quem são os eleitores de ${nomeC}.</b> De cada 100 pessoas que votaram em ${nomeC}, quantas são de cada grupo${ex ? ` (ex.: ${pct(ex.p, 0)} são ${esc(grupoTexto("genero", ex.c))})` : ""}.<br>
+        <span class="sw" style="display:inline-block;background:#9d9b94;vertical-align:-1px"></span>
+        <b>Cinza — quanto cada grupo votou em ${nomeC}.</b> De cada 100 pessoas daquele grupo que votaram aqui, quantas escolheram ${nomeC}${ex ? ` (ex.: ${pct(ex.t)} d${/^fem/i.test(ex.c) ? "as" : "os"} ${esc(grupoTexto("genero", ex.c))})` : ""}.
+        O traço vertical marca a média geral: <b>${pct(geral)}</b> de todos que votaram em ${esc(nomeLugar(lugar, dadosUF))} escolheram ${nomeC}.
+        Cinza passando do traço = grupo em que ${nomeC} foi melhor que a média.</div>`;
+      if (grupos.length) {
+        const m = grupos[0], pior = grupos[grupos.length - 1];
+        h += `<div class="destaque">Onde ${nomeC} foi melhor: <b>${esc(grupoTexto(m.id, m.c))}</b> — ${pct(m.t)} votaram nele(a).
+          Onde foi pior: <b>${esc(grupoTexto(pior.id, pior.c))}</b> — ${pct(pior.t)}. Média geral: ${pct(geral)}.</div>`;
+      }
     }
-    h += melhor && melhor.d >= 0.005
-      ? `<div class="destaque">O que mais diferencia os eleitores de ${esc(titulo(csel.nome))}: proporcionalmente mais
-         <b>${esc(melhor.c.toLowerCase())}</b> (${esc(melhor.dim.toLowerCase())}), <b>${pp(melhor.d)}</b> em relação a todos que votaram aqui.</div>`
-      : `<div class="destaque">O perfil estimado dos eleitores de ${esc(titulo(csel.nome))} é praticamente igual ao de todos que votaram aqui.</div>`;
-    h += `<div class="leg-perfil"><span><i class="sw" style="background:var(--grafite)"></i>Eleitores de ${esc(titulo(csel.nome))} (estimado)</span>
-          <span><i class="sw" style="background:#b9b7b0"></i>Todos que votaram aqui</span></div>`;
-  }
-  const mostrar = alvo || ref;
-  for (const id of ["genero", "idade", "escolaridade", "raca"]) {
-    const r = mostrar[id];
-    if (!r) continue;
-    const extra = id === "idade" && r.media ? ` · média ≈ ${Math.round(r.media)} anos${sel && ref.idade.media ? ` (todos: ${Math.round(ref.idade.media)})` : ""}`
-      : id === "raca" ? ` · informada por ${pct(r.informado, 0)} do eleitorado` : "";
-    const max = Math.max(...r.lista.map(x => x.p), ...ref[id].lista.map(x => x.p), 0.01);
-    h += `<div class="perfil-dim"><div class="tit">${esc(r.nome)}${esc(extra)}</div>` +
-      r.lista.filter(x => x.p >= 0.005 || (ref[id].lista.find(y => y.c === x.c)?.p || 0) >= 0.005).map(x => {
-        const rp = ref[id].lista.find(y => y.c === x.c)?.p || 0;
-        const d = x.p - rp;
-        return `<div class="pbar"><span>${esc(x.c)}</span><div class="duplas">
-            <div class="b ${sel ? "c" : "t"}" style="width:${(100 * x.p / max).toFixed(1)}%"></div>
-            ${sel ? `<div class="b t" style="width:${(100 * rp / max).toFixed(1)}%"></div>` : ""}</div>
-          <span class="v"><b>${pct(x.p, 0)}</b>${sel ? `<small>todos ${pct(rp, 0)} · ${Math.abs(d) < 0.0005 ? "=" : `<span class="dif ${d > 0 ? "mais-p" : "menos-p"}">${d > 0 ? "▲" : "▼"}${pp(Math.abs(d)).replace("+", "")}</span>`}</small>` : ""}</span></div>`;
-      }).join("") + `</div>`;
+    for (const id of DIMS_TELA) {
+      const r = alvo[id];
+      if (!r) continue;
+      const extra = id === "idade" && r.media ? ` · média ≈ ${Math.round(r.media)} anos (todos: ${Math.round(ref.idade.media)})`
+        : id === "raca" ? ` · informada por ${pct(r.informado, 0)} do eleitorado` : "";
+      const linhas = r.lista.map((x, i) => ({ c: x.c, p: x.p, t: taxa(id, i), rp: ref[id].lista[i]?.p || 0 })).filter(x => x.p >= 0.005 || x.rp >= 0.005);
+      const maxP = Math.max(...linhas.map(x => x.p), 0.01);
+      const maxT = Math.max(...linhas.map(x => x.t), (geral || 0) * 1.3, 0.001);
+      h += `<div class="perfil-dim"><div class="tit">${esc(r.nome)}${esc(extra)}</div>
+        <div class="pbar2 cab"><span></span><span>Quem são os eleitores</span><span>% do grupo que votou</span></div>` +
+        linhas.map(x => `<div class="pbar2"><span>${esc(x.c)}</span>
+          <div class="col"><div class="trilho2"><div class="b c" style="width:${(100 * x.p / maxP).toFixed(1)}%"></div></div><b>${pct(x.p, 0)}</b></div>
+          <div class="col"><div class="trilho2">${geral != null ? `<div class="b t" style="width:${(100 * x.t / maxT).toFixed(1)}%"></div>
+            <i class="media" style="left:${(100 * geral / maxT).toFixed(1)}%" title="Média geral: ${pct(geral)}"></i>` : ""}</div>
+            <b class="${x.t >= (geral || 0) ? "acima" : "abaixo"}">${geral != null ? pct(x.t) : "–"}</b></div></div>`).join("") + `</div>`;
+    }
+  } else {
+    for (const id of DIMS_TELA) {
+      const r = ref[id];
+      if (!r) continue;
+      const extra = id === "idade" && r.media ? ` · média ≈ ${Math.round(r.media)} anos`
+        : id === "raca" ? ` · informada por ${pct(r.informado, 0)} do eleitorado` : "";
+      const max = Math.max(...r.lista.map(x => x.p), 0.01);
+      h += `<div class="perfil-dim"><div class="tit">${esc(r.nome)}${esc(extra)}</div>` +
+        r.lista.filter(x => x.p >= 0.005).map(x => `<div class="pbar"><span>${esc(x.c)}</span>
+          <div class="duplas"><div class="b c" style="width:${(100 * x.p / max).toFixed(1)}%"></div></div><span class="v"><b>${pct(x.p, 0)}</b></span></div>`).join("") + `</div>`;
+    }
+    h += `<div class="nota">Escolha um cargo e um candidato acima para ver quem são os eleitores dele e quanto cada grupo votou nele.</div>`;
   }
 
   // todos os candidatos do cargo, com o eleitor típico de cada um
@@ -831,9 +911,14 @@ function irPara(uf, lugar = null) {
 }
 function alternarMapa() {
   const t = $("tela-mapa");
-  t.classList.toggle("mapa-min");
-  $("btn-min").textContent = t.classList.contains("mapa-min") ? "Mostrar mapa" : "⤢ Minimizar mapa";
-  desenhar().catch(erro);   // redesenha mapa e painel no novo layout
+  const minimizar = !t.classList.contains("mapa-min");
+  t.classList.toggle("mapa-min", minimizar);
+  $("btn-min").textContent = minimizar ? "Mostrar mapa" : "⤢ Minimizar mapa";
+  if (!minimizar) {
+    // espera o layout voltar ao tamanho normal antes de redesenhar o mapa
+    setTimeout(() => { ajustarMapa(); ajustarAoMostrar = false; }, 260);
+  }
+  painel(dadosUFAtual);
 }
 $("btn-min").addEventListener("click", alternarMapa);
 
