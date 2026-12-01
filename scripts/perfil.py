@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from tse import abrir_csv_do_zip, log
+from tse import colunas_normalizadas, ler_csv_zip, log
 
 # (id, nome na tela, coluna de descrição, coluna de código p/ ordenar)
 DIMENSOES = [
@@ -52,7 +52,7 @@ def carregar(zip_path: Path, chunksize: int = 2_000_000):
        dicionario lista de dimensões {id, nome, cats, ni (índices 'não informado'), idades?, ini, fim}
     """
     z = zipfile.ZipFile(zip_path)
-    cabecalho = abrir_csv_do_zip(z).readline().strip().replace('"', "").split(";")
+    cabecalho = colunas_normalizadas(z)
     qt = "QT_ELEITORES_PERFIL" if "QT_ELEITORES_PERFIL" in cabecalho else \
         next(c for c in cabecalho if c.startswith("QT_ELEITORES"))
     dims = [d for d in DIMENSOES if d[2] in cabecalho]
@@ -61,7 +61,7 @@ def carregar(zip_path: Path, chunksize: int = 2_000_000):
 
     partes = {d[0]: [] for d in dims}
     ordem = {d[0]: {} for d in dims}
-    leitor = pd.read_csv(abrir_csv_do_zip(z), sep=";", usecols=usar, dtype=str, chunksize=chunksize)
+    leitor, _ = ler_csv_zip(z, usar, chunksize=chunksize)
     for df in leitor:
         df[qt] = df[qt].astype("int64")
         for k in CHAVE:

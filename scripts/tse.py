@@ -138,6 +138,26 @@ def abrir_csv_do_zip(z: zipfile.ZipFile, padrao: str = r"\.csv$"):
     return io.TextIOWrapper(z.open(nomes[0]), encoding="latin1", newline="")
 
 
+# Variações de nome de coluna entre anos (ex.: 2018 tem "SG_ UF" com espaço e "DS_AGREGADAS")
+APELIDOS_COLUNAS = {"DS_AGREGADAS": "DS_SECOES_AGREGADAS"}
+
+
+def colunas_normalizadas(z: zipfile.ZipFile, padrao: str = r"\.csv$") -> list[str]:
+    """Cabeçalho do CSV com os nomes já corrigidos (sem espaços, apelidos trocados)."""
+    cab = abrir_csv_do_zip(z, padrao).readline().replace('"', "").strip().split(";")
+    cab = [c.replace(" ", "").strip().upper() for c in cab]
+    return [APELIDOS_COLUNAS.get(c, c) for c in cab]
+
+
+def ler_csv_zip(z: zipfile.ZipFile, desejadas: list[str], padrao: str = r"\.csv$", chunksize=None):
+    """Lê o CSV do zip só com as colunas desejadas que existirem, usando os nomes normalizados."""
+    import pandas as pd
+    nomes = colunas_normalizadas(z, padrao)
+    usar = [c for c in desejadas if c in nomes]
+    return pd.read_csv(abrir_csv_do_zip(z, padrao), sep=";", header=0, names=nomes, usecols=usar,
+                       dtype=str, chunksize=chunksize), nomes
+
+
 # ---------------------------------------------------------------- zip remoto
 class _HttpRange(io.RawIOBase):
     """Arquivo somente-leitura que busca os bytes por HTTP Range sob demanda."""

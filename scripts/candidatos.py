@@ -35,7 +35,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tse import abrir_csv_do_zip, baixar, log, url_consulta_cand, url_fotos, zip_remoto  # noqa: E402
+from tse import baixar, ler_csv_zip, log, url_consulta_cand, url_fotos, zip_remoto  # noqa: E402
 
 GERAIS = {"1", "3", "5", "6", "7", "8"}
 MAJORITARIOS = {"1", "3", "5"}
@@ -52,10 +52,8 @@ def ler_candidatos(zip_path: Path) -> pd.DataFrame:
     alvo = brasil[:1] or nomes
     partes = []
     for nome in alvo:
-        cab = abrir_csv_do_zip(z, re.escape(nome)).readline().replace('"', "").strip().split(";")
-        usar = [c for c in COLS if c in cab]
-        for df in pd.read_csv(abrir_csv_do_zip(z, re.escape(nome)), sep=";", usecols=usar,
-                              dtype=str, chunksize=500_000):
+        leitor, _ = ler_csv_zip(z, COLS, re.escape(nome), chunksize=500_000)
+        for df in leitor:
             partes.append(df)
     df = pd.concat(partes, ignore_index=True)
     df["NR_TURNO"] = df["NR_TURNO"].astype(int)

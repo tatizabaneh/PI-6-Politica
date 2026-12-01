@@ -29,7 +29,7 @@ import pandas as pd
 from scipy import sparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tse import abrir_csv_do_zip, log  # noqa: E402
+from tse import abrir_csv_do_zip, colunas_normalizadas, ler_csv_zip, log  # noqa: E402
 
 # 1 Presidente, 3 Governador, 5 Senador, 6 Dep. Federal, 7 Dep. Estadual, 8 Dep. Distrital
 MAJORITARIOS = ["1", "3", "5"]
@@ -76,9 +76,7 @@ COLUNAS_SECAO = ["ANO_ELEICAO", "NR_TURNO", "SG_UF", "CD_MUNICIPIO", "NM_MUNICIP
 def carregar_comparecimento(zip_path: Path, turno: int) -> pd.DataFrame:
     """detalhe_votacao_secao_<ano>_<UF>.zip -> aptos e comparecimento por seção e cargo."""
     z = zipfile.ZipFile(zip_path)
-    cab = abrir_csv_do_zip(z).readline().replace('"', "").strip().split(";")
-    usar = [c for c in ["NR_TURNO", "CD_MUNICIPIO", "NR_ZONA", "NR_SECAO", "CD_CARGO", "QT_APTOS", "QT_COMPARECIMENTO"] if c in cab]
-    df = pd.read_csv(abrir_csv_do_zip(z), sep=";", usecols=usar, dtype=str)
+    df, _ = ler_csv_zip(z, ["NR_TURNO", "CD_MUNICIPIO", "NR_ZONA", "NR_SECAO", "CD_CARGO", "QT_APTOS", "QT_COMPARECIMENTO"])
     df = df[df["NR_TURNO"].astype(int) == turno]
     for k in SECAO:
         df[k] = df[k].astype(int).astype(str)
@@ -112,14 +110,13 @@ def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksiz
                   turno: int | None = None, partidos: dict | None = None, comparecimento=None):
     cargos = [str(c) for c in cargos]
     z = zipfile.ZipFile(caminho_zip)
-    cab = abrir_csv_do_zip(z).readline().replace('"', "").strip().split(";")
+    cab = colunas_normalizadas(z)
     formato_secao = "CD_CARGO_PERGUNTA" not in cab and "CD_CARGO" in cab
-    usar = [c for c in (COLUNAS_SECAO if formato_secao else COLUNAS) if c in cab]
+    leitor, _ = ler_csv_zip(z, COLUNAS_SECAO if formato_secao else COLUNAS, chunksize=chunksize)
 
     votos_p, secoes_p, cand_p, mun_p, urnas_p, vsec_p = [], [], [], [], [], []
     meta = {}
-    for i, df in enumerate(pd.read_csv(abrir_csv_do_zip(z), sep=";", usecols=usar,
-                                       dtype=str, chunksize=chunksize)):
+    for i, df in enumerate(leitor):
         if turno is not None:
             df = df[df["NR_TURNO"].astype(int) == turno]
         if formato_secao:
