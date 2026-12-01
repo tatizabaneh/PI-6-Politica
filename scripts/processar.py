@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -106,17 +107,52 @@ def _adaptar_secao(df: pd.DataFrame, partidos: dict | None, comparecimento: pd.D
     return df
 
 
+# Boletim de urna de 2014: arquivo .txt SEM cabeçalho; ordem das colunas segundo o LEIAME_BUWEB.pdf
+LAYOUT_BU_2014 = [
+    "DT_GERACAO", "HH_GERACAO", "CD_PLEITO", "CD_ELEICAO", "SG_UF", "CD_CARGO_PERGUNTA", "DS_CARGO_PERGUNTA",
+    "NR_ZONA", "NR_SECAO", "NR_LOCAL_VOTACAO", "NR_PARTIDO", "SG_PARTIDO", "CD_MUNICIPIO", "NM_MUNICIPIO",
+    "DT_BU_RECEBIDO", "QT_APTOS", "QT_ABSTENCOES", "QT_COMPARECIMENTO", "CD_TIPO_ELEICAO", "CD_TIPO_URNA",
+    "DS_TIPO_URNA", "NR_VOTAVEL", "NM_VOTAVEL", "QT_VOTOS", "CD_TIPO_VOTAVEL", "NR_URNA_EFETIVADA",
+    "CD_CARGA_1_URNA_EFETIVADA", "CD_CARGA_2_URNA_EFETIVADA", "DT_CARGA_URNA_EFETIVADA",
+    "CD_FLASHCARD_URNA_EFETIVADA", "DS_CARGO_PERGUNTA_SECAO",
+]
+TIPO_VOTAVEL_2014 = {"1": "Nominal", "2": "Branco", "3": "Nulo", "4": "Legenda"}
+
+
+def _sem_cabecalho(z) -> int:
+    """Se a 1ª linha começa com uma data (dd/mm/aaaa), o arquivo não tem cabeçalho: devolve nº de colunas."""
+    linha = abrir_csv_do_zip(z).readline().replace('"', "").strip()
+    campos = linha.split(";")
+    return len(campos) if re.fullmatch(r"\d{2}/\d{2}/\d{4}", campos[0]) else 0
+
+
 def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksize=1_000_000,
                   turno: int | None = None, partidos: dict | None = None, comparecimento=None):
     cargos = [str(c) for c in cargos]
     z = zipfile.ZipFile(caminho_zip)
-    cab = colunas_normalizadas(z)
-    formato_secao = "CD_CARGO_PERGUNTA" not in cab and "CD_CARGO" in cab
-    leitor, _ = ler_csv_zip(z, COLUNAS_SECAO if formato_secao else COLUNAS, chunksize=chunksize)
+    ncols_2014 = _sem_cabecalho(z)
+    formato_secao = False
+    if ncols_2014:
+        # ano e turno vêm do nome do arquivo (bweb_1t_AC_14102014131600.zip)
+        m = re.search(r"bweb_(\d)t_[A-Z]{2}_\d{4}(\d{4})", Path(caminho_zip).name, re.I)
+        turno_arq, ano_arq = (m.group(1), m.group(2)) if m else ("1", "")
+        nomes = (LAYOUT_BU_2014 + [f"EXTRA_{i}" for i in range(40)])[:ncols_2014]
+        leitor = pd.read_csv(abrir_csv_do_zip(z), sep=";", header=None, names=nomes, dtype=str,
+                             usecols=[c for c in COLUNAS + ["CD_TIPO_VOTAVEL", "DT_GERACAO"] if c in nomes], chunksize=chunksize)
+    else:
+        cab = colunas_normalizadas(z)
+        formato_secao = "CD_CARGO_PERGUNTA" not in cab and "CD_CARGO" in cab
+        leitor, _ = ler_csv_zip(z, COLUNAS_SECAO if formato_secao else COLUNAS, chunksize=chunksize)
 
     votos_p, secoes_p, cand_p, mun_p, urnas_p, vsec_p = [], [], [], [], [], []
     meta = {}
     for i, df in enumerate(leitor):
+        if ncols_2014:
+            # sem o ano no nome do arquivo, usa o ano da data de geração (dd/mm/aaaa)
+            df["ANO_ELEICAO"] = ano_arq or df["DT_GERACAO"].str[-4:]
+            df["NR_TURNO"] = turno_arq
+            df["DS_TIPO_VOTAVEL"] = df["CD_TIPO_VOTAVEL"].map(TIPO_VOTAVEL_2014).fillna("Nominal")
+            df["DS_CARGO_PERGUNTA"] = df["DS_CARGO_PERGUNTA"].str.title()
         if turno is not None:
             df = df[df["NR_TURNO"].astype(int) == turno]
         if formato_secao:

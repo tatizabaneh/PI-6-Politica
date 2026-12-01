@@ -116,7 +116,8 @@ def listar_boletins(ano: int, pacote: str | None = None):
     for res in dados["result"]["resources"]:
         url = res.get("url", "")
         # 2018 usa "BWEB_..." (maiúsculas); 2022+ usa "bweb_..."
-        m = re.search(r"bweb_(\d)t_([A-Z]{2})_(\d{12})\.zip$", url, re.I)
+        # data de geração com 12 dígitos (ddmmaaaahhmm) ou 14 em 2014 (ddmmaaaahhmmss)
+        m = re.search(r"bweb_(\d)t_([A-Z]{2})_(\d{12,14})\.zip$", url, re.I)
         if not m:
             continue
         # o nome traz a data de geração (ddmmaaaahhmm). Um boletim de 2026 não pode ter sido
@@ -130,7 +131,7 @@ def listar_boletins(ano: int, pacote: str | None = None):
     return sorted(itens, key=lambda x: (x["turno"], x["uf"]))
 
 
-def abrir_csv_do_zip(z: zipfile.ZipFile, padrao: str = r"\.csv$"):
+def abrir_csv_do_zip(z: zipfile.ZipFile, padrao: str = r"\.(csv|txt)$"):
     """Abre (em streaming) o CSV dentro do zip cujo nome casa com `padrao`."""
     nomes = [n for n in z.namelist() if re.search(padrao, n, re.I)]
     if not nomes:
@@ -142,14 +143,14 @@ def abrir_csv_do_zip(z: zipfile.ZipFile, padrao: str = r"\.csv$"):
 APELIDOS_COLUNAS = {"DS_AGREGADAS": "DS_SECOES_AGREGADAS"}
 
 
-def colunas_normalizadas(z: zipfile.ZipFile, padrao: str = r"\.csv$") -> list[str]:
+def colunas_normalizadas(z: zipfile.ZipFile, padrao: str = r"\.(csv|txt)$") -> list[str]:
     """Cabeçalho do CSV com os nomes já corrigidos (sem espaços, apelidos trocados)."""
     cab = abrir_csv_do_zip(z, padrao).readline().replace('"', "").strip().split(";")
     cab = [c.replace(" ", "").strip().upper() for c in cab]
     return [APELIDOS_COLUNAS.get(c, c) for c in cab]
 
 
-def ler_csv_zip(z: zipfile.ZipFile, desejadas: list[str], padrao: str = r"\.csv$", chunksize=None):
+def ler_csv_zip(z: zipfile.ZipFile, desejadas: list[str], padrao: str = r"\.(csv|txt)$", chunksize=None):
     """Lê o CSV do zip só com as colunas desejadas que existirem, usando os nomes normalizados."""
     import pandas as pd
     nomes = colunas_normalizadas(z, padrao)
