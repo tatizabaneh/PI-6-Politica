@@ -17,7 +17,7 @@ senadores, deputados federais e estaduais e vereadores em exercício, e os eleit
 
 | Informação | Fonte | Script |
 |---|---|---|
-| Votos por seção | TSE — Resultados › Boletim de urna | `baixar_e_processar.py` |
+| Votos por seção | TSE — Resultados › Boletim de urna (2018+) ou Votação por seção eleitoral (2014) | `baixar_e_processar.py` |
 | Perfil do eleitorado por seção | TSE — Eleitorado › Perfil do eleitorado por seção | `baixar_e_processar.py` |
 | Candidatos, eleitos e fotos (cada eleição geral do mapa + 2024) | TSE — Candidatos | `candidatos.py` |
 | Deputados federais em exercício | API da Câmara (`/api/v2/deputados`) | `representantes.py` |

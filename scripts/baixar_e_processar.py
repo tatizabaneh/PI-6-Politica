@@ -26,8 +26,30 @@ from itertools import groupby
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from processar import CARGOS_PADRAO, processar_zip, salvar  # noqa: E402
-from tse import baixar, conferir_sha512, listar_boletins, log, url_perfil_secao  # noqa: E402
+import json  # noqa: E402
+
+from processar import CARGOS_PADRAO, SemDados, carregar_comparecimento, processar_zip, salvar  # noqa: E402
+from tse import (UFS, baixar, conferir_sha512, listar_boletins, log, url_detalhe_secao,  # noqa: E402
+                 url_perfil_secao, url_votacao_secao)
+
+
+def itens_votacao_secao(ano: int):
+    """Eleições sem boletim de urna na web (ex.: 2014): usa 'Votação por seção eleitoral',
+    um zip por estado com os dois turnos juntos."""
+    return [{"turno": t, "uf": uf, "url": url_votacao_secao(ano, uf), "secao": True}
+            for uf in UFS + ["ZZ"] for t in (1, 2)]
+
+
+def mapa_partidos(saida: Path, ano: int) -> dict:
+    """número do partido (2 dígitos) -> sigla, a partir de data/candidatos/<ano>.json"""
+    arq = saida / "candidatos" / f"{ano}.json"
+    m = {}
+    if arq.exists():
+        for por_esc in json.loads(arq.read_text(encoding="utf-8")).values():
+            for cands in por_esc.values():
+                for nr, c in cands.items():
+                    m.setdefault(nr[:2], c.get("p", ""))
+    return m
 
 
 def main():
@@ -54,11 +76,14 @@ def main():
     try:
         itens = listar_boletins(args.ano, args.pacote)
     except Exception as e:
-        sys.exit(f"Não achei os boletins de urna de {args.ano} no portal do TSE ({e}). "
-                 f"Confira se existe o conjunto 'Resultados - {args.ano} - Boletim de Urna'.")
+        log(f"Boletins de urna de {args.ano} não encontrados no portal ({e})")
+        itens = []
+    if not itens and not args.url:
+        log(f"Usando 'Votação por seção eleitoral' de {args.ano} (formato das eleições sem boletim na web)")
+        itens = itens_votacao_secao(args.ano)
     for extra in args.url:  # links informados à mão têm prioridade
         uf, link = extra.split("=", 1)
-        m = re.search(r"bweb_(\d)t_", link)
+        m = re.search(r"bweb_(\d)t_", link, re.I)
         turno = int(m.group(1)) if m else 1
         itens = [i for i in itens if not (i["uf"] == uf.upper() and i["turno"] == turno)]
         itens.append({"turno": turno, "uf": uf.strip().upper(), "url": link.strip()})
@@ -69,6 +94,9 @@ def main():
         alvo_t = {int(t) for t in args.turnos.split(",")}
         itens = [i for i in itens if i["turno"] in alvo_t]
     log(f"{len(itens)} boletim(ns) encontrados para {args.ano}")
+    if not itens:  # antes isso passava "verde" sem fazer nada
+        sys.exit(f"Nenhum boletim de urna de {args.ano} encontrado no portal"
+                 f"{' para ' + args.ufs if args.ufs else ''} — nada foi processado.")
     if args.listar:
         for i in itens:
             print(f"{i['turno']}º turno  {i['uf']}  {i['url']}")
@@ -104,28 +132,48 @@ def main():
             except Exception as e:  # sem perfil o mapa funciona, só fica sem "eleitor padrão"
                 log(f"  AVISO: perfil de {uf} indisponível ({e}); seguindo sem ele")
 
-        for i in pendentes:
+        partidos = mapa_partidos(args.saida, args.ano) if pendentes[0].get("secao") else None
+        detalhe_zip = pasta / f"detalhe_votacao_secao_{args.ano}_{uf}.zip"
+        for n, i in enumerate(pendentes):
             log(f"{uf} {i['turno']}º turno")
             bu_zip = pasta / i["url"].rsplit("/", 1)[-1]
+            mesmo_zip_depois = any(j["url"] == i["url"] for j in pendentes[n + 1:])
             try:
                 if not bu_zip.exists():
                     baixar(i["url"], bu_zip)
                     conferir_sha512(bu_zip, i["url"])
-                dados, p = processar_zip(bu_zip, args.cargos.split(","), perfil)
+                extra = {}
+                if i.get("secao"):
+                    comp = None
+                    try:  # aptos e comparecimento por seção (opcional)
+                        if not detalhe_zip.exists():
+                            baixar(url_detalhe_secao(args.ano, uf), detalhe_zip)
+                        comp = carregar_comparecimento(detalhe_zip, i["turno"])
+                    except Exception as e:
+                        log(f"  AVISO: sem aptos/comparecimento por seção ({e})")
+                    extra = {"turno": i["turno"], "partidos": partidos, "comparecimento": comp}
+                dados, p = processar_zip(bu_zip, args.cargos.split(","), perfil, **extra)
                 if dados["ano"] != args.ano:
                     raise RuntimeError(f"o arquivo é da eleição de {dados['ano']}, não de {args.ano}")
                 log(f"  -> {salvar(dados, p, args.saida)}")
                 feitos.append(f"{uf} {i['turno']}º")
+            except SemDados as e:   # ex.: estado sem 2º turno — normal
+                log(f"  {e} — nada a fazer")
+            except FileNotFoundError as e:
+                log(f"  {uf}: arquivo não existe no TSE ({e})")
+                if i["uf"] != "ZZ":
+                    falhas.append(f"{uf} {i['turno']}º turno: arquivo não encontrado")
             except BaseException as e:  # um estado com problema não derruba os outros
                 if isinstance(e, KeyboardInterrupt):
                     raise
                 log(f"  ERRO em {uf} {i['turno']}º turno: {e}")
                 falhas.append(f"{uf} {i['turno']}º turno: {e}")
             finally:
-                if not args.manter_zips:
+                if not args.manter_zips and not mesmo_zip_depois:
                     bu_zip.unlink(missing_ok=True)
         if not args.manter_zips:
             perfil_zip.unlink(missing_ok=True)
+            detalhe_zip.unlink(missing_ok=True)
 
     log(f"\nProcessados: {', '.join(feitos) or 'nenhum'}")
     if falhas:

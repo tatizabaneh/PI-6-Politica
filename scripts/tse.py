@@ -31,6 +31,14 @@ def url_perfil_secao(ano: int, uf: str) -> str:
     return f"{CDN}/odsele/perfil_eleitor_secao/perfil_eleitor_secao_{ano}_{uf}.zip"
 
 
+def url_votacao_secao(ano: int, uf: str) -> str:
+    return f"{CDN}/odsele/votacao_secao/votacao_secao_{ano}_{uf}.zip"
+
+
+def url_detalhe_secao(ano: int, uf: str) -> str:
+    return f"{CDN}/odsele/detalhe_votacao_secao/detalhe_votacao_secao_{ano}_{uf}.zip"
+
+
 def url_consulta_cand(ano: int) -> str:
     return f"{CDN}/odsele/consulta_cand/consulta_cand_{ano}.zip"
 
@@ -107,7 +115,8 @@ def listar_boletins(ano: int, pacote: str | None = None):
     itens = []
     for res in dados["result"]["resources"]:
         url = res.get("url", "")
-        m = re.search(r"bweb_(\d)t_([A-Z]{2})_(\d{12})\.zip$", url)
+        # 2018 usa "BWEB_..." (maiúsculas); 2022+ usa "bweb_..."
+        m = re.search(r"bweb_(\d)t_([A-Z]{2})_(\d{12})\.zip$", url, re.I)
         if not m:
             continue
         # o nome traz a data de geração (ddmmaaaahhmm). Um boletim de 2026 não pode ter sido
@@ -117,7 +126,7 @@ def listar_boletins(ano: int, pacote: str | None = None):
         if ano_geracao < ano or (outra_pasta and int(outra_pasta.group(1)) != ano):
             log(f"AVISO: ignorando {url.rsplit('/', 1)[-1]} — é de outra eleição (listado por engano no portal)")
             continue
-        itens.append({"turno": int(m.group(1)), "uf": m.group(2), "url": url})
+        itens.append({"turno": int(m.group(1)), "uf": m.group(2).upper(), "url": url})
     return sorted(itens, key=lambda x: (x["turno"], x["uf"]))
 
 

@@ -64,16 +64,69 @@ def _chave(df: pd.DataFrame) -> pd.Series:
     return ch
 
 
-def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksize=1_000_000):
+class SemDados(Exception):
+    """O arquivo não tem votos para o turno/cargos pedidos (ex.: estado sem 2º turno)."""
+
+
+# "Votação por seção eleitoral" (usada até 2014, quando não havia boletim de urna na web)
+COLUNAS_SECAO = ["ANO_ELEICAO", "NR_TURNO", "SG_UF", "CD_MUNICIPIO", "NM_MUNICIPIO", "NR_ZONA", "NR_SECAO",
+                 "CD_CARGO", "DS_CARGO", "NR_VOTAVEL", "NM_VOTAVEL", "QT_VOTOS"]
+
+
+def carregar_comparecimento(zip_path: Path, turno: int) -> pd.DataFrame:
+    """detalhe_votacao_secao_<ano>_<UF>.zip -> aptos e comparecimento por seção e cargo."""
+    z = zipfile.ZipFile(zip_path)
+    cab = abrir_csv_do_zip(z).readline().replace('"', "").strip().split(";")
+    usar = [c for c in ["NR_TURNO", "CD_MUNICIPIO", "NR_ZONA", "NR_SECAO", "CD_CARGO", "QT_APTOS", "QT_COMPARECIMENTO"] if c in cab]
+    df = pd.read_csv(abrir_csv_do_zip(z), sep=";", usecols=usar, dtype=str)
+    df = df[df["NR_TURNO"].astype(int) == turno]
+    for k in SECAO:
+        df[k] = df[k].astype(int).astype(str)
+    df = df.rename(columns={"CD_CARGO": "CD_CARGO_PERGUNTA"})
+    for k in ("QT_APTOS", "QT_COMPARECIMENTO"):
+        df[k] = df[k].astype("int64")
+    return df.drop(columns=["NR_TURNO"]).drop_duplicates(SECAO + ["CD_CARGO_PERGUNTA"])
+
+
+def _adaptar_secao(df: pd.DataFrame, partidos: dict | None, comparecimento: pd.DataFrame | None) -> pd.DataFrame:
+    """Converte uma fatia de votacao_secao para as mesmas colunas do boletim de urna."""
+    df = df.rename(columns={"CD_CARGO": "CD_CARGO_PERGUNTA", "DS_CARGO": "DS_CARGO_PERGUNTA"})
+    for k in SECAO:
+        df[k] = df[k].astype(int).astype(str)
+    nr = df["NR_VOTAVEL"].astype(str)
+    tipo = pd.Series("Nominal", index=df.index)
+    tipo[nr == "95"] = "Branco"
+    tipo[nr.isin(["96", "97"])] = "Nulo"          # 97 = voto anulado/apurado em separado
+    tipo[df["CD_CARGO_PERGUNTA"].isin(DEPUTADOS) & (nr.str.len() == 2) & ~nr.isin(["95", "96", "97"])] = "Legenda"
+    df["DS_TIPO_VOTAVEL"] = tipo
+    # este formato não traz o partido: os 2 primeiros dígitos do número são o número do partido
+    df["SG_PARTIDO"] = nr.str[:2].map(partidos or {}).fillna("")
+    if comparecimento is not None and not comparecimento.empty:
+        df = df.merge(comparecimento, on=SECAO + ["CD_CARGO_PERGUNTA"], how="left")
+    for k in ("QT_APTOS", "QT_COMPARECIMENTO"):
+        df[k] = df[k].fillna(0) if k in df else 0
+    return df
+
+
+def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksize=1_000_000,
+                  turno: int | None = None, partidos: dict | None = None, comparecimento=None):
     cargos = [str(c) for c in cargos]
     z = zipfile.ZipFile(caminho_zip)
     cab = abrir_csv_do_zip(z).readline().replace('"', "").strip().split(";")
-    usar = [c for c in COLUNAS if c in cab]
+    formato_secao = "CD_CARGO_PERGUNTA" not in cab and "CD_CARGO" in cab
+    usar = [c for c in (COLUNAS_SECAO if formato_secao else COLUNAS) if c in cab]
 
     votos_p, secoes_p, cand_p, mun_p, urnas_p, vsec_p = [], [], [], [], [], []
     meta = {}
     for i, df in enumerate(pd.read_csv(abrir_csv_do_zip(z), sep=";", usecols=usar,
                                        dtype=str, chunksize=chunksize)):
+        if turno is not None:
+            df = df[df["NR_TURNO"].astype(int) == turno]
+        if formato_secao:
+            df = df[df["CD_CARGO"].isin(cargos)]
+            if df.empty:
+                continue
+            df = _adaptar_secao(df, partidos, comparecimento)
         df = df[df["CD_CARGO_PERGUNTA"].isin(cargos)]
         if df.empty:
             continue
@@ -107,6 +160,8 @@ def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksiz
             }).groupby(["cargo", "sec", "chave"], sort=False)["v"].sum())
         log(f"  chunk {i + 1}: {len(df):,} linhas úteis")
 
+    if not votos_p and formato_secao:
+        raise SemDados(f"sem votos{' no ' + str(turno) + 'º turno' if turno else ''} em {Path(caminho_zip).name}")
     if not votos_p:
         raise RuntimeError(f"nenhuma linha dos cargos {cargos} em {Path(caminho_zip).name} "
                            f"(confira se o arquivo é mesmo da eleição certa)")
@@ -195,8 +250,14 @@ def estimar_perfil(perfil, urnas: pd.DataFrame, vsec: pd.Series, out: dict) -> d
     tem_perfil = (Pu[:, dims[0]["ini"]:dims[0]["fim"]].sum(axis=1) > 0).astype(float)
 
     # --- "quem votou" em cada município: urnas pesadas pelo comparecimento
+    peso = urnas["COMP"].to_numpy(float)
+    if peso.sum() == 0:   # formato sem comparecimento: usa os votos da urna (1º cargo) como peso
+        vv = vsec.groupby(level=[0, 1]).sum()
+        primeiro = vv.index.get_level_values(0).min()
+        por_sec = vv.xs(primeiro, level=0)
+        peso = urnas["sec"].map(por_sec).fillna(0).to_numpy(float)
     mun_cod = pd.Categorical(urnas["CD_MUNICIPIO"])
-    Wm = sparse.csr_matrix((urnas["COMP"].to_numpy(float) * tem_perfil, (mun_cod.codes, urnas["u"])),
+    Wm = sparse.csr_matrix((peso * tem_perfil, (mun_cod.codes, urnas["u"])),
                            shape=(len(mun_cod.categories), len(urnas)))
     Em = np.asarray(Wm @ S)
 
