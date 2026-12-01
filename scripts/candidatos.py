@@ -185,7 +185,7 @@ def processar_ano(ano: int, completo: bool, saida: Path, fotos: bool, zip_inteir
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--anos", default="2014,2016,2018,2020,2022,2024,2026")
+    ap.add_argument("--anos", default="2012,2014,2016,2018,2020,2022,2024,2026")
     ap.add_argument("--saida", type=Path, default=Path("data"))
     ap.add_argument("--sem-fotos", action="store_true")
     ap.add_argument("--refazer", action="store_true", help="processa de novo anos que já existem")
