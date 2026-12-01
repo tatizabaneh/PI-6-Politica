@@ -171,7 +171,12 @@
   table.todos tr { cursor: pointer; } table.todos tr:hover td { background: var(--surface-2); }
 
   /* aba quem me representa */
-  #tela-rep { overflow-y: auto; }
+  #tela-rep, #tela-fontes { overflow-y: auto; }
+  .fontes h3.sec { font: 600 19px var(--serif); margin: 26px 0 8px; text-transform: none; letter-spacing: 0; color: var(--text-primary); }
+  .fontes ul { margin: 0; padding-left: 18px; } .fontes li { margin: 7px 0; }
+  .fontes a { color: var(--azul); }
+  .fontes ol.passos { padding-left: 20px; } .fontes ol.passos li { margin: 9px 0; }
+  .fontes code { font: 12.5px var(--mono); background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
   .rep-wrap { max-width: 1020px; margin: 0 auto; padding: 26px 20px 60px; width: 100%; }
   .rep-wrap > h2 { font-size: 30px; }
   .busca { display: flex; gap: 8px; margin: 12px 0 6px; }
@@ -190,6 +195,7 @@
   <div class="abas" role="tablist">
     <button role="tab" aria-selected="true" data-tela="tela-mapa">Mapa da eleição</button>
     <button role="tab" aria-selected="false" data-tela="tela-rep">Quem me representa</button>
+    <button role="tab" aria-selected="false" data-tela="tela-fontes">Fontes e método</button>
   </div>
   <div class="controles" id="controles-mapa">
     <label class="ctl">Ano <select id="sel-ano"></select></label>
@@ -218,6 +224,70 @@
     <div id="carregando" class="flutua">Carregando…</div>
   </div>
   <aside id="painel"></aside>
+</section>
+
+<section id="tela-fontes" class="tela">
+  <div class="rep-wrap fontes">
+    <h2>Fontes e método</h2>
+    <div class="sub">De onde vêm os dados do site e como eles foram tratados.</div>
+
+    <h3 class="sec">Fontes dos dados</h3>
+    <div class="cartao"><h3>Tribunal Superior Eleitoral (TSE) — Portal de Dados Abertos</h3>
+      <div class="vazio" style="margin-bottom:6px"><a href="https://dadosabertos.tse.jus.br" target="_blank" rel="noopener">dadosabertos.tse.jus.br</a></div>
+      <ul>
+        <li><b>Resultados › Boletim de Urna</b> (2014, 2018, 2022 e 2026): votos de cada candidato em cada seção eleitoral, com eleitores aptos e comparecimento.
+          Ex.: <a href="https://dadosabertos.tse.jus.br/dataset/resultados-2026-boletim-de-urna" target="_blank" rel="noopener">Resultados - 2026 - Boletim de Urna</a>.</li>
+        <li><b>Resultados › Votação por seção eleitoral</b>: alternativa usada só quando o boletim de urna de um ano não está disponível.</li>
+        <li><b>Eleitorado › Perfil do eleitorado por seção eleitoral</b>: quantos eleitores de cada gênero, faixa etária, escolaridade, cor/raça e estado civil há em cada seção (base do "eleitor padrão").</li>
+        <li><b>Candidatos</b> (2012 a 2026): nome de urna, partido, situação final (eleito ou não) e <b>fotos</b> dos candidatos.</li>
+      </ul></div>
+    <div class="cartao"><h3>Câmara dos Deputados — Dados Abertos</h3>
+      <ul><li>Deputados federais em exercício (nome, partido, estado e foto):
+        <a href="https://dadosabertos.camara.leg.br/swagger/api.html" target="_blank" rel="noopener">API da Câmara</a>, endpoint <code>/api/v2/deputados</code>.</li></ul></div>
+    <div class="cartao"><h3>Senado Federal — Dados Abertos</h3>
+      <ul><li>Senadores em exercício (nome, partido, estado e foto):
+        <a href="https://www12.senado.leg.br/dados-abertos" target="_blank" rel="noopener">Dados Abertos do Senado</a>, lista <code>/senador/lista/atual</code>.</li></ul></div>
+    <div class="cartao"><h3>IBGE e tabela de municípios</h3>
+      <ul>
+        <li>Contornos dos estados e municípios: <a href="https://servicodados.ibge.gov.br/api/docs/malhas?versao=3" target="_blank" rel="noopener">API de Malhas Geográficas do IBGE</a>.</li>
+        <li>Correspondência entre o código de município do TSE e o do IBGE:
+          <a href="https://github.com/betafcc/Municipios-Brasileiros-TSE" target="_blank" rel="noopener">Municipios-Brasileiros-TSE</a> (GitHub).</li>
+      </ul></div>
+    <div class="cartao"><h3>Outras referências</h3>
+      <ul>
+        <li>Cores dos partidos: <a href="https://pt.wikipedia.org/wiki/Predefini%C3%A7%C3%A3o:Cor_de_partido_pol%C3%ADtico/BRA" target="_blank" rel="noopener">Wikipédia — Predefinição: Cor de partido político/BRA</a>.</li>
+        <li>Inspiração visual e de proposta: <a href="https://www.politicometro.org/br" target="_blank" rel="noopener">Politicômetro</a>.</li>
+        <li>Ferramentas: mapa com <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>; processamento em Python
+          (pandas, NumPy, SciPy, Pillow); automação e hospedagem com GitHub Actions e GitHub Pages; fontes Lora, IBM Plex Mono e DM Sans (Google Fonts).</li>
+      </ul></div>
+
+    <h3 class="sec">Como os dados foram processados</h3>
+    <div class="cartao"><ol class="passos">
+      <li><b>Download automático, um estado por vez.</b> Os arquivos brutos do TSE passam de dezenas de GB. Um robô no GitHub Actions
+        baixa cada estado, processa e apaga o arquivo original; só os resultados agregados (arquivos JSON pequenos) ficam no repositório.</li>
+      <li><b>Agregação dos votos.</b> Os votos das seções são somados por <b>município × cargo × candidato</b>, e depois por estado e Brasil.
+        Brancos, nulos e votos de legenda ficam separados. Para deputados, cada cidade guarda os 10 mais votados.</li>
+      <li><b>Quem ganhou de verdade.</b> Presidente é decidido no Brasil inteiro (incluindo o exterior); governador e senador, no estado.
+        Vale o 2º turno quando houve; sem ele, é eleito quem passou de 50% dos votos válidos; senador é por maioria simples (1 ou 2 vagas, conforme o ano).
+        Quando disponível, usa-se a situação oficial "eleito" da lista de candidatos do TSE.</li>
+      <li><b>Eleitor padrão (estimativa).</b> O voto é secreto, então ninguém sabe quem votou em quem. Cruzamos o perfil do eleitorado de cada seção
+        com os votos que cada candidato teve nela: o perfil estimado dos eleitores de um candidato é a média dos perfis das seções, pesada pelos votos dele
+        (inferência ecológica). A barra cinza (quanto cada grupo votou no candidato) vem dessa estimativa dividida pelo total de cada grupo.</li>
+      <li><b>Representantes.</b> Deputados federais e senadores em exercício vêm das APIs da Câmara e do Senado. Presidente, governadores e
+        deputados estaduais atuais são os eleitos em 2022; prefeitos e vereadores, os eleitos em 2024; mandatos anteriores, os eleitos em cada ano.</li>
+      <li><b>Mapa.</b> Os votos (código de município do TSE) são ligados aos contornos do IBGE pela tabela de correspondência. As fotos são reduzidas
+        (cerca de 160 px) e só se baixam as de quem aparece no site.</li>
+    </ol></div>
+
+    <h3 class="sec">Limitações</h3>
+    <div class="cartao"><ul>
+      <li>O "eleitor padrão" por candidato é uma <b>estimativa</b>: mostra tendências entre seções, não o voto de pessoas.</li>
+      <li>Cor/raça passou a ser coletada recentemente e boa parte do eleitorado ainda aparece como "não informado".</li>
+      <li>Substituições durante o mandato (vice que assumiu, suplentes, cassações) e trocas de partido depois da eleição não aparecem.</li>
+      <li>Os partidos aparecem com a sigla da época da eleição (ex.: PSL em 2018, PMDB em 2014).</li>
+      <li>Deputados são eleitos pelo sistema proporcional (quociente eleitoral), por isso não entram na comparação "mais votado × quem ganhou".</li>
+    </ul></div>
+  </div>
 </section>
 
 <section id="tela-rep" class="tela">
