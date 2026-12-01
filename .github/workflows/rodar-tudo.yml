@@ -1,0 +1,108 @@
+# Roda VÁRIOS lotes em sequência, numa execução só (um lote por vez, cada um com até 6 h).
+# Como usar: Actions -> "Rodar tudo (lotes em sequência)" -> Run workflow.
+# Cada lote é "ano:estados", separados por ";". Estados vazios = todos os que faltam + exterior.
+name: Rodar tudo (lotes em sequência)
+
+on:
+  workflow_dispatch:
+    inputs:
+      lotes:
+        description: "Lotes ano:estados separados por ;  (estados vazio = todos os que faltam)"
+        default: "2026:;2022:SP;2022:MG,RJ;2022:BA,RS,PR;2022:PE,CE,PA,SC;2022:;2018:SP;2018:MG,RJ;2018:BA,RS,PR;2018:PE,CE,PA,SC;2018:;2014:DF;2014:SP;2014:MG,RJ;2014:BA,RS,PR;2014:PE,CE,PA,SC;2014:"
+        required: true
+
+permissions:
+  contents: write
+
+# mesmo grupo do outro workflow: nunca rodam ao mesmo tempo
+concurrency:
+  group: dados-tse
+  cancel-in-progress: false
+
+jobs:
+  plano:
+    runs-on: ubuntu-latest
+    outputs:
+      matriz: ${{ steps.m.outputs.matriz }}
+    steps:
+      - id: m
+        env:
+          LOTES: ${{ inputs.lotes }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          lotes = []
+          for i, item in enumerate(x.strip() for x in os.environ["LOTES"].split(";")):
+              if not item:
+                  continue
+              ano, _, ufs = item.partition(":")
+              lotes.append({"n": i + 1, "ano": ano.strip(), "ufs": ufs.strip().replace(" ", "")})
+          print("matriz=" + json.dumps({"include": lotes}))
+          PY
+
+  lote:
+    needs: plano
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    name: "Lote ${{ matrix.n }}: ${{ matrix.ano }} ${{ matrix.ufs || 'restante' }}"
+    strategy:
+      matrix: ${{ fromJSON(needs.plano.outputs.matriz) }}
+      max-parallel: 1      # um lote por vez, na ordem
+      fail-fast: false     # um lote com erro não cancela os seguintes
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main        # versão mais nova, com o que os lotes anteriores salvaram
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r scripts/requirements.txt
+
+      - name: Malhas do IBGE e índice de municípios (só na primeira vez)
+        run: |
+          if [ ! -f data/geo/estados.json ]; then python scripts/gerar_geo.py;
+          elif [ ! -f data/geo/municipios.json ]; then python scripts/gerar_geo.py --so-indice; fi
+
+      - name: Deputados e senadores em exercício
+        run: python scripts/representantes.py
+
+      - name: Candidatos, eleitos e fotos (pula anos já baixados)
+        env:
+          ANO: ${{ matrix.ano }}
+        run: python scripts/candidatos.py --anos "2014,2016,2018,2020,2022,2024,$ANO"
+
+      - name: Baixar e agregar boletins de urna (+ perfil do eleitorado)
+        env:
+          ANO: ${{ matrix.ano }}
+          UFS: ${{ matrix.ufs }}
+        run: |
+          ARGS=(--ano "$ANO")
+          [ -n "$UFS" ] && ARGS+=(--ufs "$UFS")
+          python scripts/baixar_e_processar.py "${ARGS[@]}"
+
+      - name: Gerar resumo e vencedores
+        env:
+          ANO: ${{ matrix.ano }}
+        run: python scripts/gerar_resumo.py --ano "$ANO"
+
+      - name: Salvar no repositório
+        env:
+          ANO: ${{ matrix.ano }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && echo "Nada mudou" && exit 0
+          git commit -m "Dados TSE $ANO ${{ matrix.ufs }}"
+          for tentativa in 1 2 3 4 5; do
+            git push && exit 0
+            echo "Outra execução salvou antes; juntando as duas (tentativa $tentativa)"
+            git fetch origin main
+            git rebase -X theirs origin/main || { git rebase --abort; exit 1; }
+            python scripts/gerar_resumo.py --ano "$ANO"
+            git add data
+            git commit --amend --no-edit
+          done
+          exit 1

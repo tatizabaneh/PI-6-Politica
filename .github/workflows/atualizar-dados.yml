@@ -48,6 +48,8 @@ jobs:
     timeout-minutes: 340
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: main   # pega a versão mais nova (com o que execuções anteriores já salvaram)
 
       - uses: actions/setup-python@v6
         with:
