@@ -26,6 +26,8 @@ from pathlib import Path
 # Senado renova 2/3 (2 vagas) e 1/3 (1 vaga) alternadamente
 VAGAS_SENADO = {2010: 2, 2014: 1, 2018: 2, 2022: 1, 2026: 2, 2030: 1}
 ESCOPO = {"1": "BR", "3": "UF", "5": "UF"}
+NOMES_CARGOS = {"1": "Presidente", "3": "Governador", "5": "Senador", "6": "Deputado Federal",
+                "7": "Deputado Estadual", "8": "Deputado Distrital"}
 NOME_UF = {
     "AC": "Acre", "AL": "Alagoas", "AP": "Amapá", "AM": "Amazonas", "BA": "Bahia", "CE": "Ceará",
     "DF": "Distrito Federal", "ES": "Espírito Santo", "GO": "Goiás", "MA": "Maranhão",
@@ -156,10 +158,22 @@ def main():
                     mudou = True
                 elif not ibge and uf != "ZZ":
                     sem_ibge.append(f"{uf} {cd} {m['nome']}")
+
+            # limpa nomes de cargo vazios/NaN (ex.: exterior de 2014) e regrava o arquivo do estado
+            limpos = {c: (n if isinstance(n, str) and n == n and n.strip() else NOMES_CARGOS.get(c, f"Cargo {c}"))
+                      for c, n in d["cargos"].items()}
+            if limpos != d["cargos"]:
+                d["cargos"] = limpos
+                mudou = True
+            resumo["cargos"].update(limpos)
+            for cands in d["candidatos"].values():   # nome/partido NaN -> texto vazio
+                for nr, (nome, partido) in list(cands.items()):
+                    ok = [x if isinstance(x, str) else "" for x in (nome, partido)]
+                    if ok != [nome, partido]:
+                        cands[nr] = ok
+                        mudou = True
             if mudou:
                 arq.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-
-            resumo["cargos"].update(d["cargos"])
             # deputados ficam só no arquivo do estado (são milhares de nomes)
             resumo["ufs"].setdefault(uf, {})[turno] = {c: t for c, t in d["total"].items() if c in ESCOPO}
             for cargo, cands in d["candidatos"].items():
@@ -204,7 +218,7 @@ def main():
         perfil_brasil(pasta_ano / f"{turno}t" / "perfil")
 
     (pasta_ano / "resumo.json").write_text(
-        json.dumps(resumo, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        json.dumps(resumo, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     print(f"OK: {pasta_ano / 'resumo.json'}  turnos={resumo['turnos']}  ufs={len(resumo['ufs'])}")
 
     # índice de anos disponíveis (o HTML lê este arquivo primeiro)

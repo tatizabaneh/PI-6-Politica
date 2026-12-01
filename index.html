@@ -361,7 +361,8 @@ async function getJSON(caminho) {
   if (!cache.has(url)) {
     cache.set(url, fetch(url).then(r => {
       if (!r.ok) throw new Error(`${r.status} ao buscar ${url}`);
-      return r.json();
+      // arquivos gerados por versões antigas podem ter NaN (inválido em JSON): vira null
+      return r.text().then(t => JSON.parse(t.replace(/([:\[,]\s*)NaN\b/g, "$1null")));
     }).catch(e => { cache.delete(url); throw e; }));
   }
   return cache.get(url);
@@ -1023,9 +1024,13 @@ function montarCargos() {
   $("sel-cargo").value = estado.cargo;
 }
 
+const NOMES_CARGOS = { 1: "Presidente", 3: "Governador", 5: "Senador", 6: "Deputado Federal", 7: "Deputado Estadual", 8: "Deputado Distrital" };
 async function carregarAno(ano) {
   estado.ano = ano;
   [resumo, cands] = await comCarregando(Promise.all([getJSON(`${ano}/resumo.json`), talvez(`candidatos/${ano}.json`)]));
+  // nome de cargo vazio em algum arquivo (ex.: exterior de 2014): usa o nome padrão
+  const temVotosCargo = c => Object.values(resumo.ufs || {}).some(t => Object.values(t).some(x => x?.[c])) || Object.values(resumo.brasil || {}).some(x => x?.[c]);
+  for (const [c, n] of Object.entries(NOMES_CARGOS)) if (!resumo.cargos[c] && temVotosCargo(c)) resumo.cargos[c] = n;
   cands = cands || {};
   $("sel-turno").innerHTML = resumo.turnos.map(t => `<option value="${t}">${t}º turno</option>`).join("");
   estado.turno = String(resumo.turnos[0]);

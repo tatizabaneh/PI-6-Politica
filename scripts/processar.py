@@ -33,6 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tse import abrir_csv_do_zip, colunas_normalizadas, ler_csv_zip, log  # noqa: E402
 
 # 1 Presidente, 3 Governador, 5 Senador, 6 Dep. Federal, 7 Dep. Estadual, 8 Dep. Distrital
+NOMES_CARGOS = {"1": "Presidente", "3": "Governador", "5": "Senador", "6": "Deputado Federal",
+                "7": "Deputado Estadual", "8": "Deputado Distrital", "11": "Prefeito", "13": "Vereador"}
 MAJORITARIOS = ["1", "3", "5"]
 DEPUTADOS = ["6", "7", "8"]
 CARGOS_PADRAO = MAJORITARIOS + DEPUTADOS
@@ -207,8 +209,10 @@ def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksiz
 
     out = {**meta, "cargos": {}, "candidatos": {}, "total": {}, "municipios": {}}
     for r in cand.itertuples(index=False):
-        out["cargos"][r.CD_CARGO_PERGUNTA] = r.DS_CARGO_PERGUNTA
-        out["candidatos"].setdefault(r.CD_CARGO_PERGUNTA, {})[r.NR_VOTAVEL] = [r.NM_VOTAVEL, r.SG_PARTIDO]
+        nome = r.DS_CARGO_PERGUNTA if isinstance(r.DS_CARGO_PERGUNTA, str) and r.DS_CARGO_PERGUNTA.strip() else None
+        out["cargos"][r.CD_CARGO_PERGUNTA] = nome or NOMES_CARGOS.get(r.CD_CARGO_PERGUNTA, f"Cargo {r.CD_CARGO_PERGUNTA}")
+        txt = lambda x: x if isinstance(x, str) and x != "#NULO#" else ""  # noqa: E731
+        out["candidatos"].setdefault(r.CD_CARGO_PERGUNTA, {})[r.NR_VOTAVEL] = [txt(r.NM_VOTAVEL), txt(r.SG_PARTIDO)]
     for cd, nome in zip(muns["CD_MUNICIPIO"], muns["NM_MUNICIPIO"]):
         out["municipios"][cd] = {"nome": nome, "c": {}}
     for (cargo, mun), row in comp.iterrows():
@@ -338,7 +342,7 @@ def estimar_perfil(perfil, urnas: pd.DataFrame, vsec: pd.Series, out: dict) -> d
 
 def salvar_json(obj, caminho: Path) -> Path:
     caminho.parent.mkdir(parents=True, exist_ok=True)
-    caminho.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    caminho.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False), encoding="utf-8")
     return caminho
 
 
