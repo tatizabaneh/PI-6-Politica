@@ -124,13 +124,14 @@
   .mais { color: var(--azul); font-size: 13px; font-weight: 600; margin-top: 10px; }
   .mais::before { content: "▸ "; } details[open] > .mais::before { content: "▾ "; }
   .partidos details { border-radius: 8px; }
-  .partidos summary { display: grid; grid-template-columns: 14px 110px 1fr 30px; gap: 8px; align-items: center; font-size: 12.5px; padding: 3px 4px; border-radius: 6px; }
+  .partidos summary { display: grid; grid-template-columns: 14px 110px 1fr 92px; gap: 8px; align-items: center; font-size: 12.5px; padding: 3px 4px; border-radius: 6px; }
   .partidos summary:hover { background: var(--surface-2); }
   .partidos summary::before { content: "▸"; color: var(--text-secondary); font-size: 11px; }
   .partidos details[open] > summary::before { content: "▾"; }
   .partidos .trilho { height: 8px; background: var(--sem-dado); border-radius: 4px; overflow: hidden; }
   .partidos .fill { height: 100%; background: var(--grafite); border-radius: 4px; }
-  .partidos .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; }
+  .partidos .n { text-align: right; font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; }
+  .partidos .n small { font-weight: 500; color: var(--text-secondary); }
   .partidos .grade { margin: 6px 0 10px 22px; padding: 8px 10px; background: var(--surface-2); border-radius: 10px; }
 
   /* eleitor padrão */
@@ -438,8 +439,10 @@ function bancada(membros, { rotulo = "Ver todos os nomes", vazio = "Sem dados." 
   const max = lista[0][1].length;
   const porNome = arr => [...arr].sort((a, b) => a.n.localeCompare(b.n));
   const ordenados = [...membros].sort((a, b) => (a.p || "").localeCompare(b.p || "") || a.n.localeCompare(b.n));
+  const total = membros.length;
   return `<div class="partidos">${lista.map(([p, arr]) => `<details><summary><span>${esc(p)}</span>
-        <div class="trilho"><div class="fill" style="width:${(100 * arr.length / max).toFixed(1)}%"></div></div><span class="n">${arr.length}</span></summary>
+        <div class="trilho"><div class="fill" style="width:${(100 * arr.length / max).toFixed(1)}%"></div></div>
+        <span class="n">${arr.length} <small>(${pct(arr.length / total)})</small></span></summary>
         <div class="grade">${porNome(arr).map(m => pessoa(m, m.extra || "")).join("")}</div></details>`).join("")}</div>
     <details><summary class="mais">${rotulo} (${membros.length})</summary>
       <div class="grade">${ordenados.map(m => pessoa(m, m.extra || "")).join("")}</div></details>`;
@@ -721,7 +724,9 @@ function analisar(arr, dims) {
   const out = {};
   for (const d of dims) {
     const fatia = arr.slice(d.ini, d.fim);
-    const cats = d.cats.map((c, i) => ({ c, n: fatia[i] || 0, i })).filter(x => !d.ni.includes(x.i));
+    // "não informado": o que o arquivo marcou + códigos como "#NE#"/"#NULO#" de anos antigos
+    const ni = i => d.ni.includes(i) || /^#|n[ãa]o inform|inv[áa]lid/i.test(d.cats[i]);
+    const cats = d.cats.map((c, i) => ({ c, n: fatia[i] || 0, i })).filter(x => !ni(x.i));
     const tot = cats.reduce((s, x) => s + x.n, 0);
     const totComNI = fatia.reduce((s, x) => s + (x || 0), 0);
     let lista = cats.map(x => ({ c: x.c, p: tot ? x.n / tot : 0 }));

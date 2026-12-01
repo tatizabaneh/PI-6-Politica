@@ -1,0 +1,62 @@
+# Acrescenta a votação de PRESIDENTE a um ano processado pela "Votação por seção eleitoral"
+# (ex.: 2014), sem reprocessar os outros cargos. Actions -> "Adicionar presidente" -> Run workflow.
+name: Adicionar presidente
+
+on:
+  workflow_dispatch:
+    inputs:
+      ano:
+        description: "Ano"
+        default: "2014"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dados-tse
+  cancel-in-progress: false
+
+jobs:
+  presidente:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r scripts/requirements.txt
+
+      - name: Baixar presidente e encaixar nos dados existentes
+        env:
+          ANO: ${{ inputs.ano }}
+        run: python scripts/adicionar_presidente.py --ano "$ANO"
+
+      - name: Gerar resumo e vencedores
+        env:
+          ANO: ${{ inputs.ano }}
+        run: python scripts/gerar_resumo.py --ano "$ANO"
+
+      - name: Salvar no repositório
+        env:
+          ANO: ${{ inputs.ano }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data
+          git diff --cached --quiet && echo "Nada mudou" && exit 0
+          git commit -m "Presidente $ANO"
+          for tentativa in 1 2 3 4 5; do
+            git push && exit 0
+            git fetch origin main
+            git rebase -X theirs origin/main || { git rebase --abort; exit 1; }
+            python scripts/gerar_resumo.py --ano "$ANO"
+            git add data
+            git commit --amend --no-edit
+          done
+          exit 1

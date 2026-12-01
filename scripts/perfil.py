@@ -26,7 +26,7 @@ DIMENSOES = [
     ("estado_civil", "Estado civil", "DS_ESTADO_CIVIL", "CD_ESTADO_CIVIL"),
 ]
 CHAVE = ["CD_MUNICIPIO", "NR_ZONA", "NR_SECAO"]
-NAO_INFORMADO = re.compile(r"n[ãa]o informad|inv[áa]lid|n[ãa]o divulg|#nulo|n[ãa]o se aplica", re.I)
+NAO_INFORMADO = re.compile(r"^#|n[ãa]o informad|inv[áa]lid|n[ãa]o divulg|n[ãa]o se aplica", re.I)  # "#NE#", "#NULO#"...
 
 
 def _bonito(s: str) -> str:
