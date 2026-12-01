@@ -19,6 +19,7 @@ Depois rode:  python scripts/gerar_resumo.py --ano 2026
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 import tempfile
 from itertools import groupby
@@ -41,9 +42,26 @@ def main():
     ap.add_argument("--manter-zips", action="store_true")
     ap.add_argument("--refazer", action="store_true", help="reprocessa mesmo se o JSON já existir")
     ap.add_argument("--listar", action="store_true")
+    ap.add_argument("--url", action="append", default=[], metavar="UF=LINK",
+                    help="link do boletim para um estado (substitui o do portal). Ex.: --url RS=https://cdn.tse.jus.br/.../bweb_1t_RS_....zip")
     args = ap.parse_args()
 
-    itens = listar_boletins(args.ano, args.pacote)
+    if (args.ano - 2022) % 4 == 2:  # 2016, 2020, 2024, 2028...
+        # sai sem erro, para o workflow ainda salvar os candidatos baixados no passo anterior
+        log(f"{args.ano} é eleição MUNICIPAL (prefeito e vereador). O mapa processa só eleições gerais "
+            f"(2018, 2022, 2026...). Prefeitos e vereadores de {args.ano} entram pelo passo de candidatos.")
+        return
+    try:
+        itens = listar_boletins(args.ano, args.pacote)
+    except Exception as e:
+        sys.exit(f"Não achei os boletins de urna de {args.ano} no portal do TSE ({e}). "
+                 f"Confira se existe o conjunto 'Resultados - {args.ano} - Boletim de Urna'.")
+    for extra in args.url:  # links informados à mão têm prioridade
+        uf, link = extra.split("=", 1)
+        m = re.search(r"bweb_(\d)t_", link)
+        turno = int(m.group(1)) if m else 1
+        itens = [i for i in itens if not (i["uf"] == uf.upper() and i["turno"] == turno)]
+        itens.append({"turno": turno, "uf": uf.strip().upper(), "url": link.strip()})
     if args.ufs:
         alvo = {u.strip().upper() for u in args.ufs.split(",")}
         itens = [i for i in itens if i["uf"] in alvo]
@@ -66,6 +84,7 @@ def main():
             ok = ok and (base / "perfil" / f"{i['uf']}.json").exists()
         return ok and not args.refazer
 
+    feitos, falhas = [], []
     itens.sort(key=lambda i: (i["uf"], i["turno"]))
     for uf, grupo in groupby(itens, key=lambda i: i["uf"]):
         pendentes = [i for i in grupo if not ja_feito(i)]
@@ -88,15 +107,33 @@ def main():
         for i in pendentes:
             log(f"{uf} {i['turno']}º turno")
             bu_zip = pasta / i["url"].rsplit("/", 1)[-1]
-            if not bu_zip.exists():
-                baixar(i["url"], bu_zip)
-                conferir_sha512(bu_zip, i["url"])
-            dados, p = processar_zip(bu_zip, args.cargos.split(","), perfil)
-            log(f"  -> {salvar(dados, p, args.saida)}")
-            if not args.manter_zips:
-                bu_zip.unlink(missing_ok=True)
+            try:
+                if not bu_zip.exists():
+                    baixar(i["url"], bu_zip)
+                    conferir_sha512(bu_zip, i["url"])
+                dados, p = processar_zip(bu_zip, args.cargos.split(","), perfil)
+                if dados["ano"] != args.ano:
+                    raise RuntimeError(f"o arquivo é da eleição de {dados['ano']}, não de {args.ano}")
+                log(f"  -> {salvar(dados, p, args.saida)}")
+                feitos.append(f"{uf} {i['turno']}º")
+            except BaseException as e:  # um estado com problema não derruba os outros
+                if isinstance(e, KeyboardInterrupt):
+                    raise
+                log(f"  ERRO em {uf} {i['turno']}º turno: {e}")
+                falhas.append(f"{uf} {i['turno']}º turno: {e}")
+            finally:
+                if not args.manter_zips:
+                    bu_zip.unlink(missing_ok=True)
         if not args.manter_zips:
             perfil_zip.unlink(missing_ok=True)
+
+    log(f"\nProcessados: {', '.join(feitos) or 'nenhum'}")
+    if falhas:
+        log("FALHARAM (os demais foram salvos normalmente):")
+        for f in falhas:
+            log(f"  - {f}")
+        if not feitos:
+            sys.exit(1)
 
 
 if __name__ == "__main__":

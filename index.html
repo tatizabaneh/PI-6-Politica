@@ -244,6 +244,8 @@ const CONFIG = {
   CARGOS_NO_MAPA: ["1", "3", "5"],   // presidente, governador, senador
   ANO_ATUAIS: 2022,                  // eleição geral que elegeu quem está no cargo hoje
   ANO_MUNICIPAL: 2024,               // eleição que elegeu prefeitos e vereadores atuais
+  // mandatos anteriores mostrados na aba "Quem me representa" (precisam do passo de candidatos daquele ano)
+  HISTORICO: [2020, 2018, 2016, 2014],
   // Cores fixas: primeiro procura pelo nome do candidato, depois pelo partido.
   // Cores dos partidos (sigla do TSE -> cor). Partido fora da tabela recebe uma das
   // CORES_LIVRES (até 2) e o resto vira "Outros". Lula e qualquer "Bolsonaro" usam
@@ -259,6 +261,10 @@ const CONFIG = {
     PSTU: "#c92127", UP: "#000000", PRTB: "#0047ab", AGIR: "#01369E",
     // partidos de 2022 que depois mudaram/fundiram (aparecem nos eleitos de 2022)
     PTB: "#005533", PROS: "#f48c24", PSC: "#006f41", PATRIOTA: "#4AA561", PMN: "#CF7676", DEM: "#8CC63E", PSL: "#054577",
+    // siglas antigas (2014 e 2018), com a cor do partido que veio depois
+    PMDB: "#009959", PRB: "#005CA9", PR: "#30306C", PPS: "#ec008c", PHS: "#8A191E", PPL: "#9ACD32",
+    PTC: "#01369E", PSDC: "#c89721", PEN: "#4AA561", PATRI: "#4AA561", PTN: "#00d663", PTDOB: "#2EABB1",
+    SD: "#f37021", PSDOB: "#2EABB1",
   },
   CORES_FIXAS_NOME: [[/\bLULA\b/i, "PT"], [/BOLSONARO/i, "PL"]],
   CORES_LIVRES: ["--agua", "--ambar"],
@@ -1027,7 +1033,8 @@ async function mostrarRepresentantes(m) {
           <div class="fraco" style="font-size:12px">${fmt(c.n)} votos · ${pct(c.p)}</div></div></div>`;
       }).join("") : "";
     };
-    h += `<div class="secao-titulo">Eleitos em ${ano} (tomam posse em ${ano + 1})</div><div class="rep-grid">
+    const posse = ano > CONFIG.ANO_ATUAIS ? `tomam posse em ${ano + 1}` : `mandato ${ano + 1}–${ano + 4}`;
+    h += `<div class="secao-titulo">Eleitos em ${ano} (${posse})</div><div class="rep-grid">
       <div class="cartao"><h3>Presidente</h3>${um(pessoasRes("1"))}</div>
       <div class="cartao"><h3>Governador</h3>${um(pessoasRes("3"))}</div>
       <div class="cartao"><h3>Senado (${vagas("5")} vaga${vagas("5") > 1 ? "s" : ""})</h3>${um(pessoasRes("5"))}</div></div>
@@ -1035,11 +1042,55 @@ async function mostrarRepresentantes(m) {
       <div class="cartao"><h3>Deputados federais eleitos</h3>${bancada(eleitosDe(cands, "6", uf), { vazio: "Lista oficial de eleitos ainda não carregada." })}${maisVotados("6")}</div>
       <div class="cartao"><h3>${nomeEst} eleitos</h3>${bancada(eleitosDe(cands, cgEst, uf), { vazio: "Lista oficial de eleitos ainda não carregada." })}${maisVotados(cgEst)}</div></div>`;
   }
+  // mandatos anteriores
+  h += `<div class="secao-titulo">Mandatos anteriores</div>
+    <label class="ctl" style="margin-bottom:10px">Ver quem foi eleito em
+      <select id="sel-historico">${CONFIG.HISTORICO.map(a => `<option value="${a}">${a} — ${
+        a % 4 === 0 ? "prefeito e vereadores" : "presidente, governador, senado e deputados"} (mandato ${a + 1}–${a + 4})</option>`).join("")}</select>
+    </label><div id="historico"></div>`;
   out.innerHTML = h;
+  const mostrarHistorico = async () => {
+    const a = Number($("sel-historico").value);
+    $("historico").innerHTML = `<p class="vazio">Carregando…</p>`;
+    $("historico").innerHTML = await historico(a, uf, tse);
+  };
+  $("sel-historico").addEventListener("change", mostrarHistorico);
+  mostrarHistorico();
   $("ver-no-mapa")?.addEventListener("click", async () => {
     trocarTela("tela-mapa");
     await irPara(uf, { tipo: "MUN", uf, cd: String(Number(tse)) });
   });
+}
+
+/** Quem foi eleito numa eleição anterior (municipal: prefeito/vereadores; geral: presidente... deputados). */
+async function historico(ano, uf, tse) {
+  const mandato = `mandato ${ano + 1}–${ano + 4}`;
+  const naoBaixado = `<div class="vazio">Dados de ${ano} ainda não baixados. Rode o workflow de novo (com qualquer ano):
+    o passo de candidatos baixa sozinho os anos anteriores que estiverem faltando.</div>`;
+  const um = lista => lista.length ? lista.map(p => pessoa(p, `eleito(a) em ${ano}`, true)).join("") : '<div class="vazio">Sem dados.</div>';
+  if (ano % 4 === 0) {   // eleição municipal
+    if (uf === "DF") return `<div class="vazio">O DF não tem prefeito nem vereadores.</div>`;
+    const dados = await talvez(`candidatos/${ano}/${uf}.json`);
+    if (!dados) return naoBaixado;
+    const mun = dados[String(Number(tse))];
+    if (!mun) return `<div class="vazio">Sem eleitos registrados para esta cidade em ${ano}.</div>`;
+    return `<div class="rep-grid"><div class="cartao"><h3>Prefeito(a) · ${mandato}</h3>${um(Object.values(mun["11"] || {}))}</div>
+      <div class="cartao"><h3>Vereadores · ${mandato}</h3>${bancada(Object.values(mun["13"] || {}))}</div></div>`;
+  }
+  const g = await talvez(`candidatos/${ano}.json`);
+  if (!g) return naoBaixado;
+  const eleitos = (cargo, e) => Object.entries(g?.[cargo]?.[e] || {})
+    .filter(([, c]) => /^eleito/i.test(c.sit || "")).map(([nr, c]) => ({ ...c, nr }));
+  const cgEst = uf === "DF" ? "8" : "7";
+  return `<div class="rep-grid">
+      <div class="cartao"><h3>Presidente · ${mandato}</h3>${um(eleitos("1", "BR"))}</div>
+      <div class="cartao"><h3>Governador · ${mandato}</h3>${um(eleitos("3", uf))}</div>
+      <div class="cartao"><h3>Senado · eleitos em ${ano}</h3>${um(eleitos("5", uf))}
+        <div class="nota">Senador tem mandato de 8 anos: os eleitos em ${ano - 4} também estavam no cargo nesse período.</div></div></div>
+    <div class="rep-grid">
+      <div class="cartao"><h3>Deputados federais (${esc(uf)}) · ${mandato}</h3>${bancada(eleitos("6", uf))}</div>
+      <div class="cartao"><h3>${uf === "DF" ? "Deputados distritais" : "Deputados estaduais"} · ${mandato}</h3>${bancada(eleitos(cgEst, uf))}</div></div>
+    <div class="nota">Quem foi eleito em ${ano}, pelo partido da eleição. Substituições durante o mandato não aparecem.</div>`;
 }
 
 function trocarTela(id) {

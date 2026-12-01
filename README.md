@@ -19,7 +19,7 @@ senadores, deputados federais e estaduais e vereadores em exercício, e os eleit
 |---|---|---|
 | Votos por seção | TSE — Resultados › Boletim de urna | `baixar_e_processar.py` |
 | Perfil do eleitorado por seção | TSE — Eleitorado › Perfil do eleitorado por seção | `baixar_e_processar.py` |
-| Candidatos, eleitos e fotos (2022, 2024, 2026) | TSE — Candidatos | `candidatos.py` |
+| Candidatos, eleitos e fotos (cada eleição geral do mapa + 2024) | TSE — Candidatos | `candidatos.py` |
 | Deputados federais em exercício | API da Câmara (`/api/v2/deputados`) | `representantes.py` |
 | Senadores em exercício | API do Senado (`/senador/lista/atual`) | `representantes.py` |
 | Contornos e códigos de município | IBGE (malhas) + tabela TSE↔IBGE | `gerar_geo.py` |
@@ -41,6 +41,13 @@ pequenas; elas aparecem mais no estado e no Brasil.
 
 Cor/raça só passou a ser coletada recentemente e grande parte do eleitorado ainda aparece como
 "não informado"; o site mostra a porcentagem informada.
+
+## Várias eleições (2014, 2018, 2022, 2026)
+
+Rode o workflow uma vez para cada ano (campo **ano**). Cada execução baixa os boletins
+daquele ano e, se ainda não existirem, os candidatos e as fotos dele. O seletor "Ano" do
+site passa a mostrar todos os anos processados. Para anos antigos, o perfil do eleitorado por
+seção pode não existir (aí o "eleitor padrão" fica indisponível) e cor/raça só existe a partir de 2024.
 
 ## Rodar pelo GitHub Actions
 

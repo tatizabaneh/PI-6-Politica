@@ -108,7 +108,8 @@ def processar_zip(caminho_zip: Path, cargos=CARGOS_PADRAO, perfil=None, chunksiz
         log(f"  chunk {i + 1}: {len(df):,} linhas úteis")
 
     if not votos_p:
-        raise SystemExit(f"Nenhuma linha dos cargos {cargos} em {caminho_zip}")
+        raise RuntimeError(f"nenhuma linha dos cargos {cargos} em {Path(caminho_zip).name} "
+                           f"(confira se o arquivo é mesmo da eleição certa)")
 
     votos = pd.concat(votos_p).groupby(level=[0, 1, 2]).sum()
     secoes = pd.concat(secoes_p).drop_duplicates(["CD_CARGO_PERGUNTA"] + SECAO)

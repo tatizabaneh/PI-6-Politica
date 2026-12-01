@@ -5,9 +5,8 @@ Gera:
   data/candidatos/<ano>.json           eleições gerais (presidente, governador, senador, deputados)
         {"<cargo>": {"<BR ou UF>": {"<número>": {"n": nome de urna, "p": partido,
                                                  "sq": id TSE, "sit": situação, "f": foto}}}}
-        - ano do mapa (--completo, padrão 2026): todos os candidatos a presidente/governador/senador
-          + deputados ELEITOS
-        - outros anos (ex.: 2022): só os ELEITOS (são quem está no cargo hoje)
+        todos os candidatos a presidente/governador/senador + deputados ELEITOS, com fotos
+        (vale para qualquer eleição geral: 2014, 2018, 2022, 2026...)
   data/candidatos/<ano>/<UF>.json      eleições municipais (ex.: 2024): prefeito e vereadores ELEITOS
         {"<código TSE do município>": {"11": {...prefeito}, "13": {...vereadores}}}
   data/fotos/<ano>/<sq>.jpg            fotos reduzidas (~160 px), só de quem aparece no site
@@ -16,8 +15,10 @@ As fotos são lidas do zip do TSE por partes (HTTP Range): o zip de SP tem
 centenas de MB, mas só baixamos as fotos que interessam.
 
 Uso:
-    python scripts/candidatos.py                         # 2022, 2024 e 2026
+    python scripts/candidatos.py                         # 2014 a 2026 (gerais e municipais)
+    python scripts/candidatos.py --anos 2018 --refazer   # refaz um ano que já existe
     python scripts/candidatos.py --anos 2026 --sem-fotos
+Anos já processados são pulados (use --refazer para baixar de novo).
 """
 from __future__ import annotations
 
@@ -186,20 +187,26 @@ def processar_ano(ano: int, completo: bool, saida: Path, fotos: bool, zip_inteir
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--anos", default="2022,2024,2026")
-    ap.add_argument("--completo", default="2026", help="ano(s) em que guardar TODOS os candidatos majoritários")
+    ap.add_argument("--anos", default="2014,2016,2018,2020,2022,2024,2026")
     ap.add_argument("--saida", type=Path, default=Path("data"))
     ap.add_argument("--sem-fotos", action="store_true")
+    ap.add_argument("--refazer", action="store_true", help="processa de novo anos que já existem")
     ap.add_argument("--zip-inteiro", action="store_true",
                     help="se o servidor não aceitar Range, baixa o zip de fotos inteiro (pode ser GBs)")
     args = ap.parse_args()
-    completos = {int(a) for a in args.completo.split(",") if a}
-    for ano in [int(a) for a in args.anos.split(",")]:
+    for ano in sorted({int(a) for a in args.anos.split(",") if a.strip()}):
+        municipal = (ano - 2022) % 4 == 2
+        pronto = (args.saida / "candidatos" / str(ano)).is_dir() if municipal \
+            else (args.saida / "candidatos" / f"{ano}.json").exists()
+        if pronto and not args.refazer:
+            log(f"Candidatos {ano}: já existe — pulando (use --refazer para baixar de novo)")
+            continue
         try:
-            processar_ano(ano, ano in completos, args.saida, not args.sem_fotos, args.zip_inteiro)
+            processar_ano(ano, not municipal, args.saida, not args.sem_fotos, args.zip_inteiro)
         except FileNotFoundError as e:
             log(f"AVISO: {ano} não encontrado no TSE ({e})")
-
+        except Exception as e:  # um ano com problema não impede os outros
+            log(f"AVISO: falha nos candidatos de {ano} ({e}); seguindo com os outros anos")
 
 if __name__ == "__main__":
     main()

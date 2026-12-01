@@ -171,8 +171,9 @@ def main():
                 if ESCOPO.get(cargo) == "BR":
                     somar(resumo["brasil"].setdefault(turno, {}).setdefault(cargo, {}), tot)
 
-    if not resumo["turnos"]:
-        raise SystemExit(f"Nada em {pasta_ano}/1t ou 2t — rode baixar_e_processar.py primeiro")
+    if not resumo["turnos"]:  # ex.: ano municipal, ou boletins ainda não baixados — não é erro
+        print(f"Nada em {pasta_ano}/1t ou 2t — resumo de {args.ano} não gerado")
+        return
 
     for cargo in resumo["cargos"]:
         if cargo not in ESCOPO:

@@ -17,12 +17,16 @@ on:
         description: "Turnos (1, 2 ou 1,2). Vazio = todos publicados"
         default: ""
         required: false
+      url_extra:
+        description: "Link manual de boletim (ex.: RS=https://cdn.tse.jus.br/.../bweb_1t_RS_....zip). Vazio = usar o portal"
+        default: ""
+        required: false
       boletins:
         description: "Baixar boletins de urna + perfil do eleitorado"
         type: boolean
         default: true
       candidatos:
-        description: "Atualizar candidatos, eleitos (2022, 2024 e ano) e fotos"
+        description: "Baixar de novo candidatos e fotos (2022, 2024 e o ano), mesmo os que já existem"
         type: boolean
         default: false
       refazer:
@@ -43,9 +47,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -59,11 +63,15 @@ jobs:
       - name: Deputados e senadores em exercício (APIs da Câmara e do Senado)
         run: python scripts/representantes.py
 
-      - name: Candidatos, eleitos e fotos
-        if: ${{ inputs.candidatos || hashFiles('data/candidatos/*.json') == '' }}
+      - name: Candidatos, eleitos e fotos (pula anos já baixados)
         env:
           ANO: ${{ inputs.ano }}
-        run: python scripts/candidatos.py --anos "2022,2024,$ANO" --completo "$ANO"
+          FORCAR: ${{ inputs.candidatos }}
+        run: |
+          # anos já baixados são pulados; os anteriores alimentam "Mandatos anteriores" no site
+          ARGS=(--anos "2014,2016,2018,2020,2022,2024,$ANO")
+          [ "$FORCAR" = "true" ] && ARGS+=(--refazer)
+          python scripts/candidatos.py "${ARGS[@]}"
 
       - name: Baixar e agregar boletins de urna (+ perfil do eleitorado)
         if: ${{ inputs.boletins }}
@@ -72,11 +80,13 @@ jobs:
           UFS: ${{ inputs.ufs }}
           TURNOS: ${{ inputs.turnos }}
           REFAZER: ${{ inputs.refazer }}
+          URL_EXTRA: ${{ inputs.url_extra }}
         run: |
           ARGS=(--ano "$ANO")
           [ -n "$UFS" ] && ARGS+=(--ufs "$UFS")
           [ -n "$TURNOS" ] && ARGS+=(--turnos "$TURNOS")
           [ "$REFAZER" = "true" ] && ARGS+=(--refazer)
+          [ -n "$URL_EXTRA" ] && ARGS+=(--url "$URL_EXTRA")
           python scripts/baixar_e_processar.py "${ARGS[@]}"
 
       - name: Gerar resumo e vencedores
@@ -93,5 +103,15 @@ jobs:
           git add data
           git diff --cached --quiet && echo "Nada mudou" && exit 0
           git commit -m "Dados TSE $ANO"
-          git pull --rebase
-          git push
+          # Se outra execução salvou antes, junta as duas: os arquivos de cada estado não
+          # conflitam; resumo.json e perfil/BR.json são recalculados com todos os estados.
+          for tentativa in 1 2 3 4 5; do
+            git push && exit 0
+            echo "Outra execução salvou antes; juntando as duas (tentativa $tentativa)"
+            git fetch origin main
+            git rebase -X theirs origin/main || { git rebase --abort; exit 1; }
+            python scripts/gerar_resumo.py --ano "$ANO"
+            git add data
+            git commit --amend --no-edit
+          done
+          exit 1

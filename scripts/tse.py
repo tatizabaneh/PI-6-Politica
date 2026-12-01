@@ -107,9 +107,17 @@ def listar_boletins(ano: int, pacote: str | None = None):
     itens = []
     for res in dados["result"]["resources"]:
         url = res.get("url", "")
-        m = re.search(r"bweb_(\d)t_([A-Z]{2})_\d+\.zip$", url)
-        if m:
-            itens.append({"turno": int(m.group(1)), "uf": m.group(2), "url": url})
+        m = re.search(r"bweb_(\d)t_([A-Z]{2})_(\d{12})\.zip$", url)
+        if not m:
+            continue
+        # o nome traz a data de geração (ddmmaaaahhmm). Um boletim de 2026 não pode ter sido
+        # gerado antes de 2026: se isso aparece, o portal listou o arquivo de outra eleição.
+        ano_geracao = int(m.group(3)[4:8])
+        outra_pasta = re.search(r"eleicoes(\d{4})", url)
+        if ano_geracao < ano or (outra_pasta and int(outra_pasta.group(1)) != ano):
+            log(f"AVISO: ignorando {url.rsplit('/', 1)[-1]} — é de outra eleição (listado por engano no portal)")
+            continue
+        itens.append({"turno": int(m.group(1)), "uf": m.group(2), "url": url})
     return sorted(itens, key=lambda x: (x["turno"], x["uf"]))
 
 
